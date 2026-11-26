@@ -33,5 +33,21 @@
         <text name="FSP_ORDER_PICKUP_DONE" text="Purchase complete. Pick up your goods at: %s" />
         <text name="FSP_DELIVERY_UNSAFE_GENERIC" text="Delivery location is unsafe" />
         <text name="FSP_DELIVERY_FALLBACK" text="Safe alternative delivery location found" />
+            <text name="FSP_UI_HISTORY" text="PURCHASE HISTORY" />
+        <text name="FSP_UI_HISTORY_TITLE" text="Purchase history" />
+        <text name="FSP_UI_HISTORY_EMPTY" text="History is empty" />
+        <text name="FSP_UI_HISTORY_STORE" text="Store" />
+        <text name="FSP_UI_HISTORY_AMOUNT" text="Goods" />
+        <text name="FSP_UI_HISTORY_DELIVERY" text="Delivery" />
+        <text name="FSP_UI_HISTORY_CALL" text="Call" />
+        <text name="FSP_UI_HISTORY_TOTAL" text="Total" />
+        <text name="FSP_UI_HISTORY_CLEAR" text="Clear history" />
+        <text name="FSP_UI_HISTORY_CLEAR_CONFIRM" text="Press again to confirm" />
+        <text name="FSP_UI_HISTORY_PICKUP" text="Pickup" />
+        <text name="FSP_UI_HISTORY_DELIVERY_TYPE" text="Delivery" />
+        <text name="FSP_UI_HINT_HISTORY_1" text="UP/DOWN - scroll · TAB - back" />
+        <text name="FSP_UI_HINT_HISTORY_2" text="X - clear history · ESC - close" />
+        <text name="FSP_UI_TAB_SHOPS" text="Shops" />
+        <text name="FSP_UI_TAB_HISTORY" text="History" />
     </texts>
 </l10n>
