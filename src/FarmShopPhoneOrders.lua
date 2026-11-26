@@ -298,6 +298,8 @@ function FarmShopPhone:finalizeOrderSuccess()
     if g_localPlayer ~= nil then
         g_localPlayer.isControlEnabled = true
     end
+    -- Запись в историю покупок (после успешного завершения заказа)
+    FarmShopPhone:addPurchaseHistoryEntry()
 end
 
 --- Страховочный таймаут ожидания загрузок: не дождались — не заявляем успешную доставку.
@@ -369,6 +371,7 @@ FarmShopPhone.PURCHASE_STAT_TYPES = {
     newVehiclesCost = true,
     new_vehicles_cost = true,
     vehicle_leasing_cost = true,
+    other = true,
     purchase_pallets = true,
     purchase_seeds = true,
     purchase_fertilizer = true,
@@ -379,6 +382,32 @@ FarmShopPhone.PURCHASE_STAT_TYPES = {
     purchaseFertilizer = true,
     purchaseSaplings = true
 }
+
+--- Добавляет запись о завершённой покупке в историю и сохраняет.
+function FarmShopPhone:addPurchaseHistoryEntry()
+    if not self.orderSettled then
+        return
+    end
+    local year, month, day, hour, minute = self:getCurrentGameTime()
+    local total = (self.evidenceSpent or 0) + (self.deliveryTotalCharges or 0) + (self.callFeeCharged and FarmShopPhone.CALL_FEE or 0)
+    local entry = {
+        store = self.orderStoreName or "",
+        fulfillment = self.fulfillment or "pickup",
+        purchaseAmount = self.evidenceSpent or 0,
+        deliveryFee = self.deliveryTotalCharges or 0,
+        callFee = self.callFeeCharged and FarmShopPhone.CALL_FEE or 0,
+        year = year,
+        month = month,
+        day = day,
+        hour = hour,
+        minute = minute,
+        objectsCount = self.evidenceObjects or 0,
+        total = total,
+    }
+    table.insert(self.purchaseHistory, entry)
+    self:savePurchaseHistory()
+    print(string.format("[FarmShopPhone][History] Entry added: %s, %s, total=%.2f", tostring(entry.store), tostring(entry.fulfillment), total))
+end
 
 function FarmShopPhone:handleFinanceStats(amount, statType)
     if not self.orderActive or self.orderSettled then
