@@ -140,6 +140,24 @@ function FarmShopPhoneInputBlocker:installActivatableProbe()
     log("activatable probe installed on ShopTriggerActivatable:run")
 end
 
+--- Внутренние экраны магазина: возврат в ShopMenu из них не является
+-- удалённым входом и должен разрешаться в течение активной сессии.
+local function isShopInternalScreen(...)
+    for i = 1, select("#", ...) do
+        local target = select(i, ...)
+        if target == ShopMenu or target == ShopConfigScreen then
+            return true
+        end
+        if type(target) == "string" and (target == "ShopMenu" or target == "ShopConfigScreen") then
+            return true
+        end
+        if type(target) == "table" and (target.name == "ShopMenu" or target.name == "ShopConfigScreen") then
+            return true
+        end
+    end
+    return false
+end
+
 --- Перехват g_gui.changeScreen: блокирует только ShopMenu без разрешённого основания.
 function FarmShopPhoneInputBlocker:installScreenGate()
     if self.screenWrapped or g_gui == nil or g_gui.changeScreen == nil then
@@ -151,7 +169,10 @@ function FarmShopPhoneInputBlocker:installScreenGate()
     local wrapper = function(selfGui, ...)
         if isShopMenuCall(...) then
             local allowed, reason = false, "no_permission"
-            if module.phoneAllow then
+            if module.shopSession then
+                -- Возврат из внутреннего экрана покупки в уже открытый магазин.
+                allowed, reason = true, "active_shop_session"
+            elseif module.phoneAllow then
                 allowed, reason = true, "phone"
                 module.phoneAllow = false
             elseif module.physicalAllow then
@@ -167,7 +188,11 @@ function FarmShopPhoneInputBlocker:installScreenGate()
                     distance ~= nil and string.format("%.1fm", distance) or "n/a")
                 return false
             end
+            module.shopSession = true
             log("ALLOWED ShopMenu: %s", reason)
+        elseif not isShopInternalScreen(...) then
+            -- Выход во внешний экран завершает сессию магазина.
+            module.shopSession = false
         end
 
         local results = { pcall(original, selfGui, ...) }
@@ -194,6 +219,7 @@ function FarmShopPhoneInputBlocker:install()
     end
     self.phoneAllow = false
     self.physicalAllow = false
+    self.shopSession = false
     self:installTriggerProbe()
     self:installActivatableProbe()
     self:installScreenGate()
@@ -249,6 +275,7 @@ function FarmShopPhoneInputBlocker:uninstall()
     self.activatableWrapper = nil
     self.activatableWrapped = false
     self.physicalAllow = false
+    self.shopSession = false
     self.guiOriginal = nil
     self.guiWrapper = nil
     self.triggerWrapped = false
