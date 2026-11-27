@@ -73,7 +73,9 @@ function FarmShopPhoneInputBlocker:installTriggerProbe()
 
     local module = self
     local original = ShopTrigger.triggerCallback
-    local function wrapped(superFunc, selfTrigger, triggerId, otherId, onEnter, onLeave, onStay)
+    -- Utils.overwrittenFunction передаёт (self, superFunc, ...): подтверждено
+    -- базовыми скриптами (PlaceableAnimatedObjects.lua:94) и по логу.
+    local function wrapped(selfTrigger, superFunc, triggerId, otherId, onEnter, onLeave, onStay)
         if g_localPlayer ~= nil and otherId == g_localPlayer.rootNode then
             if onEnter then
                 module.insideTriggers[selfTrigger] = true
@@ -89,7 +91,7 @@ function FarmShopPhoneInputBlocker:installTriggerProbe()
         result = Utils.overwrittenFunction(original, wrapped)
     else
         result = function(selfTrigger, triggerId, otherId, onEnter, onLeave, onStay)
-            return wrapped(original, selfTrigger, triggerId, otherId, onEnter, onLeave, onStay)
+            return wrapped(selfTrigger, original, triggerId, otherId, onEnter, onLeave, onStay)
         end
     end
 
@@ -113,7 +115,7 @@ function FarmShopPhoneInputBlocker:installActivatableProbe()
 
     local module = self
     local original = ShopTriggerActivatable.run
-    local function wrapped(superFunc, selfActivatable, ...)
+    local function wrapped(selfActivatable, superFunc, ...)
         module.physicalAllow = true
         log("physical ShopTrigger activatable run detected")
         local results = { pcall(superFunc, selfActivatable, ...) }
@@ -129,7 +131,7 @@ function FarmShopPhoneInputBlocker:installActivatableProbe()
         result = Utils.overwrittenFunction(original, wrapped)
     else
         result = function(selfActivatable, ...)
-            return wrapped(original, selfActivatable, ...)
+            return wrapped(selfActivatable, original, ...)
         end
     end
 
@@ -171,6 +173,10 @@ function FarmShopPhoneInputBlocker:installScreenGate()
             local allowed, reason = false, "no_permission"
             if module.shopSession then
                 -- Возврат из внутреннего экрана покупки в уже открытый магазин.
+                -- Одноразовые флаги больше не нужны: снимаем их, иначе они
+                -- просочатся в следующий удалённый вызов после закрытия магазина.
+                module.phoneAllow = false
+                module.physicalAllow = false
                 allowed, reason = true, "active_shop_session"
             elseif module.phoneAllow then
                 allowed, reason = true, "phone"
