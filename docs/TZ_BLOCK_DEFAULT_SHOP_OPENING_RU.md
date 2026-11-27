@@ -91,6 +91,23 @@
 
 Интеграция: `<sourceFile filename="src/FarmShopPhoneInputBlocker.lua"/>` в `modDesc.xml`; `install()` в `FarmShopPhone:loadMap()`, `uninstall()` в `FarmShopPhone:deleteMap()`.
 
+### 4.1. Коррекция по результатам первого прогона (PROVEN_RUNTIME)
+
+Лог от 27.11.2026 15:39–15:46: `g_currentMission.onToggleStore is nil`, `CALL #…` отсутствуют;
+магазин при этом открывается по P. Следовательно, на ПК обработчик `onToggleStore`
+(вызов из `GameInfoDisplayMobile.lua`) не используется — это мобильная ветка.
+
+Диагностический модуль расширен **без изменения поведения**:
+
+- read-only лог состояния `InputAction.TOGGLE_STORE`, `nameActions` и `actionEvents`
+  с указанием файла/строки callback'а;
+- диагностическая обёртка `g_gui.changeScreen`, логирующая **каждый переход в ShopMenu**
+  со стеком вызова (`TRACE`) и состоянием GUI; оригинальная функция вызывается всегда;
+- обёртка `onToggleStore` остаётся только для платформ, где метод существует;
+- все обёртки снимаются при `deleteMap()` только если поле всё ещё наше.
+
+Это позволяет одним прогоном установить фактического вызывающего `ShopMenu` на ПК.
+
 ---
 
 ## 5. Один игровой прогон
