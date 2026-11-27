@@ -579,11 +579,30 @@ function FarmShopPhone:drawPhone()
 
         
         -- 3. НИЖНЯЯ ПЛАШКА (ФУТЕР): подсказки + кнопка закрытия.
-        setTextColor(0.62, 0.62, 0.62, 1)
-        renderText(hist.innerX + 0.02, hf.hint1Y, 0.011,
-            FarmShopPhone:getText("FSP_UI_HINT_HISTORY_1"))
-        renderText(hist.innerX + 0.02, hf.hint2Y, 0.011,
-            FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
+        -- Пока очистка ждёт подтверждения — вместо подсказки показываем запрос.
+        local clearPending = false
+        if self.historyClearPendingAt ~= nil and g_currentMission ~= nil then
+            local now = g_currentMission.time or 0
+            if (now - self.historyClearPendingAt) > FarmShopPhone.HISTORY_CLEAR_CONFIRM_MS then
+                self.historyClearPendingAt = nil
+            else
+                clearPending = true
+            end
+        end
+        if clearPending then
+            setTextColor(0.95, 0.85, 0.29, 1)
+            renderText(hist.innerX + 0.02, hf.hint1Y, 0.011,
+                FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_CONFIRM"))
+            setTextColor(0.62, 0.62, 0.62, 1)
+            renderText(hist.innerX + 0.02, hf.hint2Y, 0.011,
+                FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
+        else
+            setTextColor(0.62, 0.62, 0.62, 1)
+            renderText(hist.innerX + 0.02, hf.hint1Y, 0.011,
+                FarmShopPhone:getText("FSP_UI_HINT_HISTORY_1"))
+            renderText(hist.innerX + 0.02, hf.hint2Y, 0.011,
+                FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
+        end
         setTextColor(1, 1, 1, 1)
 
         -- Классическая красная кнопка закрытия (чистый фон + текст «Закрыть» по центру).

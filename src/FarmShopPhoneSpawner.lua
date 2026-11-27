@@ -241,7 +241,6 @@ function FarmShopPhone:applyPalletSpawnPlaces(placeable, target)
     -- перпендикуляра к направлению доставки, чтобы объекты не накладывались
     -- друг на друга (ТЗ §6, замечание о нескольких паллетах в одной точке).
     local maxPallets = math.min(#places, 10)  -- макс 10 паллет за раз
-    local spec = placeable.spec_palletBuyingStation
     local perpX = target.dirPerpX or 0
     local perpZ = target.dirPerpZ or 1
 

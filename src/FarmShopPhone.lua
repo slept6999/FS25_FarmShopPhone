@@ -1,7 +1,7 @@
 ﻿-------------------------------------------------------------------------------
 -- FarmShopPhone — фермерский телефон для FS25 (Farm Shop Phone for FS25)
 --
--- Version: 0.2.6.6
+-- Version: 0.2.6.8
 --
 -- Назначение: через телефонный оверлей звонить на торговые точки карты,
 -- открывать стандартный каталог магазина, выбирать самовывоз или разовую
@@ -58,6 +58,9 @@ FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.IDLE
 FarmShopPhone.orderToken = 0
 
 -- Конфигурация поведения.
+-- Окно подтверждения очистки истории покупок (мс игрового времени).
+FarmShopPhone.HISTORY_CLEAR_CONFIRM_MS = 3000
+
 FarmShopPhone.SETTLE_TIMEOUT_MS = 4000     -- окно ожидания реального создания объекта после закрытия каталога
 FarmShopPhone.RESTORE_DEBOUNCE_MS = 2000   -- пауза после последнего созданного объекта перед возвратом мест спавна
 
@@ -121,6 +124,9 @@ FarmShopPhone.fulfillment = "pickup"
 
 -- Раскладка телефона в нормализованных координатах экрана.
 FarmShopPhone.UI = {
+    -- Радиус поиска безопасной точки доставки (м). Читается в FarmShopPhoneDelivery.
+    deliveryCheckRadius = 3.0,
+
     -- Базовые размеры панели (телефон)
     x = 0.365, y = 0.08, w = 0.27, h = 0.86,
     pad = 0.014,
@@ -546,7 +552,7 @@ function FarmShopPhone:addPurchaseHistoryEntry()
     self.purchaseHistory = self.purchaseHistory or {}
     table.insert(self.purchaseHistory, entry)
     -- История живёт В ПАМЯТИ. На диск пишем только при сохранении игры
-    -- (хук FSCareerMissionInfo.saveToXMLFile), чтобы не было рассинхрона
+    -- (хук FSBaseMission.saveSavegame), чтобы не было рассинхрона
     -- при выходе игрока без сохранения.
     print(string.format("[MOD DEBUG] Added purchase: %s, total: %.2f (in-memory entries=%d)",
         tostring(entry.store), total, #self.purchaseHistory))
@@ -568,24 +574,24 @@ function FarmShopPhone:getCurrentGameTime()
 end
 
 --- Устанавливает хук сохранения игры: история пишется на диск ТОЛЬКО при Save Game.
--- FSCareerMissionInfo.saveToXMLFile вызывается движком при каждом сохранении
--- (проверенный паттерн из Courseplay / PalletDepot / NPCFavor).
+-- FSBaseMission.saveSavegame — проверенный в FS25 паттерн (так сохраняет StoreDeliveries).
+-- FSCareerMissionInfo.saveToXMLFile не подходит: при выходе с сохранением он не вызывается.
 function FarmShopPhone:installSaveHook()
     if self.saveHookInstalled then
         return
     end
-    if FSCareerMissionInfo == nil or FSCareerMissionInfo.saveToXMLFile == nil or Utils == nil then
-        print("[FarmShopPhone][History] WARNING: FSCareerMissionInfo.saveToXMLFile unavailable; " ..
+    if FSBaseMission == nil or FSBaseMission.saveSavegame == nil or Utils == nil then
+        print("[FarmShopPhone][History] WARNING: FSBaseMission.saveSavegame unavailable; " ..
             "history will not be persisted on save.")
         return
     end
-    FSCareerMissionInfo.saveToXMLFile = Utils.appendedFunction(
-        FSCareerMissionInfo.saveToXMLFile,
+    FSBaseMission.saveSavegame = Utils.appendedFunction(
+        FSBaseMission.saveSavegame,
         function()
             FarmShopPhone:savePurchaseHistory()
         end)
     self.saveHookInstalled = true
-    print("[FarmShopPhone][History] Save hook installed (FSCareerMissionInfo.saveToXMLFile).")
+    print("[FarmShopPhone][History] Save hook installed (FSBaseMission.saveSavegame).")
 end
 
 --- История: состояние аккордеона и прокрутки (в памяти, не сохраняется на диск).
@@ -684,62 +690,93 @@ function FarmShopPhone:wrapTextByChars(value, maxChars)
     return lines
 end
 
---- Сохраняет историю покупок в папке сохранения игры (purchase_history.json).
--- Пишем во временный файл и переименовываем: при обрыве записи не останется нулевого файла.
+--- Сохраняет историю покупок в папке сохранения игры (purchase_history.xml).
+-- Используется штатный механизм FS25 (createXMLFile/saveXMLFile), а не require "json":
+-- модуль json в FS25 недоступен как Lua-модуль, из-за чего запись молча не происходила.
 function FarmShopPhone:savePurchaseHistory()
-    local savePath = FarmShopPhone:getSavegameDirectoryPath() .. "/purchase_history.json"
-    local data = {
-        purchaseHistory = self.purchaseHistory or {},
-        lastUpdate = os.date("%Y-%m-%d %H:%M:%S")
-    }
-    local ok, encoded = pcall(function()
-        local json = require "json"
-        return json.encode(data)
-    end)
-    if not ok or not encoded or encoded == "" then
-        print("[FarmShopPhone][History] ERROR: failed to encode history JSON: " .. tostring(encoded))
+    local key = "purchaseHistory"
+    local dir = FarmShopPhone:getSavegameDirectoryPath()
+    if dir == nil or dir == "" then
+        print("[FarmShopPhone][History] WARNING: savegame directory is unknown; history not saved.")
         return
     end
-    local tmpPath = savePath .. ".tmp"
-    local file = io.open(tmpPath, "w")
-    if file then
-        file:write(encoded)
-        file:close()
-        os.remove(savePath)
-        os.rename(tmpPath, savePath)
-        print(string.format("[MOD DEBUG] Added purchase history: %d entr(ies) saved to %s",
-            #(self.purchaseHistory or {}), savePath))
+    local path = dir .. "/purchase_history.xml"
+    local list = self.purchaseHistory or {}
+    local ok, err = pcall(function()
+        local xmlFile = createXMLFile(key, path, key)
+        if xmlFile == nil or xmlFile == 0 then
+            error("createXMLFile returned nil for " .. tostring(path))
+        end
+        setXMLInt(xmlFile, key .. "#count", #list)
+        for i, entry in ipairs(list) do
+            local p = string.format("%s.entry(%d)", key, i - 1)
+            setXMLString(xmlFile, p .. "#store", tostring(entry.store or ""))
+            setXMLString(xmlFile, p .. "#fulfillment", tostring(entry.fulfillment or ""))
+            setXMLString(xmlFile, p .. "#itemNames", tostring(entry.itemNames or ""))
+            setXMLFloat(xmlFile, p .. "#purchaseAmount", tonumber(entry.purchaseAmount) or 0)
+            setXMLFloat(xmlFile, p .. "#deliveryFee", tonumber(entry.deliveryFee) or 0)
+            setXMLFloat(xmlFile, p .. "#callFee", tonumber(entry.callFee) or 0)
+            setXMLFloat(xmlFile, p .. "#total", tonumber(entry.total) or 0)
+            setXMLInt(xmlFile, p .. "#year", math.floor(tonumber(entry.year) or 0))
+            setXMLInt(xmlFile, p .. "#month", math.floor(tonumber(entry.month) or 0))
+            setXMLInt(xmlFile, p .. "#day", math.floor(tonumber(entry.day) or 0))
+            setXMLInt(xmlFile, p .. "#hour", math.floor(tonumber(entry.hour) or 0))
+            setXMLInt(xmlFile, p .. "#minute", math.floor(tonumber(entry.minute) or 0))
+            setXMLInt(xmlFile, p .. "#objectsCount", math.floor(tonumber(entry.objectsCount) or 0))
+        end
+        saveXMLFile(xmlFile)
+        delete(xmlFile)
+    end)
+    if ok then
+        print(string.format("[FarmShopPhone][History] %d entr(ies) saved to %s", #list, path))
     else
-        print("[FarmShopPhone][History] ERROR: cannot open history file for write: " .. tostring(savePath))
+        print("[FarmShopPhone][History] ERROR: history not saved: " .. tostring(err))
     end
 end
 
---- Загружает историю покупок из папки сохранения игры.
--- Пустой/битый файл не считается ошибкой: стартуем с пустой историей.
+--- Загружает историю покупок из папки сохранения игры (purchase_history.xml).
+-- Отсутствующий/битый файл не считается ошибкой: стартуем с пустой историей.
 function FarmShopPhone:loadPurchaseHistory()
-    local savePath = FarmShopPhone:getSavegameDirectoryPath() .. "/purchase_history.json"
-    local file = io.open(savePath, "r")
-    if file == nil then
+    local key = "purchaseHistory"
+    local dir = FarmShopPhone:getSavegameDirectoryPath()
+    if dir == nil or dir == "" then
         return false
     end
-    local content = file:read("*a")
-    file:close()
-    if content == nil or content == "" then
-        print("[FarmShopPhone][History] Save file is empty; starting with empty history.")
+    local path = dir .. "/purchase_history.xml"
+    if not fileExists(path) then
         self.purchaseHistory = {}
         return false
     end
-    local ok, data = pcall(function()
-        local json = require "json"
-        return json.decode(content)
-    end)
-    if not ok or type(data) ~= "table" then
-        print("[FarmShopPhone][History] Save file is corrupt; starting with empty history. Error: " .. tostring(data))
+    local xmlFile = loadXMLFile(key, path)
+    if xmlFile == nil or xmlFile == 0 then
+        print("[FarmShopPhone][History] Save file is corrupt; starting with empty history.")
         self.purchaseHistory = {}
         return false
     end
-    self.purchaseHistory = data.purchaseHistory or {}
-    return true
+    local list = {}
+    local i = 0
+    while hasXMLProperty(xmlFile, string.format("%s.entry(%d)", key, i)) do
+        local p = string.format("%s.entry(%d)", key, i)
+        table.insert(list, {
+            store = getXMLString(xmlFile, p .. "#store") or "",
+            fulfillment = getXMLString(xmlFile, p .. "#fulfillment") or "pickup",
+            itemNames = getXMLString(xmlFile, p .. "#itemNames") or "",
+            purchaseAmount = getXMLFloat(xmlFile, p .. "#purchaseAmount") or 0,
+            deliveryFee = getXMLFloat(xmlFile, p .. "#deliveryFee") or 0,
+            callFee = getXMLFloat(xmlFile, p .. "#callFee") or 0,
+            total = getXMLFloat(xmlFile, p .. "#total") or 0,
+            year = getXMLInt(xmlFile, p .. "#year") or 0,
+            month = getXMLInt(xmlFile, p .. "#month") or 0,
+            day = getXMLInt(xmlFile, p .. "#day") or 0,
+            hour = getXMLInt(xmlFile, p .. "#hour") or 0,
+            minute = getXMLInt(xmlFile, p .. "#minute") or 0,
+            objectsCount = getXMLInt(xmlFile, p .. "#objectsCount") or 0,
+        })
+        i = i + 1
+    end
+    delete(xmlFile)
+    self.purchaseHistory = list
+    return #list > 0
 end
 
 --- Очищает историю покупок.
@@ -750,22 +787,24 @@ function FarmShopPhone:clearPurchaseHistory()
 end
 
 --- Получает путь к папке сохранения игры для хранения истории.
+-- Основной источник — missionInfo.savegameDirectory; запасной вариант считает номер
+-- сохранения из missionInfo.savegameIndex (а не хардкод savegame1, иначе история
+-- попадала бы в чужой слот при игре в savegame2/3/4).
 function FarmShopPhone:getSavegameDirectoryPath()
-    local savePath = ""
-    if g_currentMission ~= nil and g_currentMission.missionInfo ~= nil then
-        if g_currentMission.missionInfo.savegameDirectory ~= nil then
-            savePath = g_currentMission.missionInfo.savegameDirectory
-        elseif g_currentMission.missionInfo.savegameDirectoryPath ~= nil then
-            savePath = g_currentMission.missionInfo.savegameDirectoryPath
-        end
+    local info = g_currentMission ~= nil and g_currentMission.missionInfo or nil
+    local dir = nil
+    if info ~= nil then
+        dir = info.savegameDirectory or info.savegameDirectoryPath
     end
-    if savePath == "" and g_currentMission ~= nil and g_currentMission.missionInfo ~= nil then
-        savePath = g_currentMission.missionInfo.savegameDirectory or ""
+    if (dir == nil or dir == "") and info ~= nil and info.savegameIndex ~= nil then
+        dir = string.format("%ssavegame%d", getUserProfileAppPath(), info.savegameIndex)
     end
-    if savePath == "" then
-        savePath = getUserProfileAppPath() .. "/savegames/savegame1"
+    if dir == nil or dir == "" then
+        return nil
     end
-    return savePath
+    dir = tostring(dir):gsub("\\", "/")
+    dir = dir:gsub("/+$", "")
+    return dir
 end
 
 

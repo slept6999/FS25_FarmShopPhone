@@ -395,6 +395,8 @@ end
 --- Обработчик финансовых событий: только учёт стоимости покупок для платы за доставку.
 -- Факт покупки НЕ определяется по финансовому событию (ТЗ §5). В расчёт платы
 -- включаются только известные типы покупок; посторонние списания отфильтровываются.
+-- Тип "other" легитимен (в FS25 он приходит на часть товаров), но списания из
+-- экрана животных (ANIMALSCREEN) исключаются: к заказу через телефон они не относятся.
 FarmShopPhone.PURCHASE_STAT_TYPES = {
     -- camelCase (как в StoreDeliveries) и snake_case — на случай иной формы события
     newVehiclesCost = true,
@@ -423,6 +425,13 @@ function FarmShopPhone:handleFinanceStats(amount, statType)
         return
     end
     local statKey = statType ~= nil and tostring(statType) or nil
+    -- statType "other" в FS25 выставляется и при покупке животных в экране животных
+    -- (ANIMALSCREEN) — это не покупка через телефон, поэтому не должно раздувать
+    -- базу для платы за доставку. Проверка повторяет поведение StoreDeliveries.
+    if statKey == "other" and FocusManager ~= nil
+        and string.upper(tostring(FocusManager.currentGui)) == "ANIMALSCREEN" then
+        return
+    end
     if statKey == nil or not FarmShopPhone.PURCHASE_STAT_TYPES[statKey] then
         print(string.format("[FarmShopPhone][Purchase] Списание не включено в плату за доставку (statType=%s)",
             tostring(statType)))
@@ -497,15 +506,16 @@ function FarmShopPhone:update(dt)
             if confirmed then
                 print(string.format("[FarmShopPhone][Delivery] Списание %s подтверждено при отложенной проверке.",
                     tostring(pendingCharge.amount)))
-                -- Show notification and clean up if this was a delivery fee or call fee
+                -- Тип платежа передаётся явно при списании: сравнение сумм ненадёжно
+                -- (комиссия доставки может составить ровно CALL_FEE).
                 local fee = pendingCharge.amount
                 if g_currentMission.hud ~= nil then
-                    if fee == FarmShopPhone.CALL_FEE and not FarmShopPhone.callFeeCharged then
+                    if pendingCharge.kind == "call" and not FarmShopPhone.callFeeCharged then
                         FarmShopPhone.callFeeCharged = true
                         g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
                             string.format("%s: -%s", FarmShopPhone:getText("FSP_CALL_FEE"), g_i18n:formatMoney(fee, 0, false, true)),
                             nil, GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
-                    elseif fee > FarmShopPhone.CALL_FEE and FarmShopPhone.evidenceSpent > 0 then
+                    elseif pendingCharge.kind == "delivery" and FarmShopPhone.evidenceSpent > 0 then
                         g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
                             string.format("%s: -%s", FarmShopPhone:getText("FSP_DELIVERY_FEE"), g_i18n:formatMoney(fee, 0, false, true)),
                             nil, GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)

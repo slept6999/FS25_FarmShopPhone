@@ -451,10 +451,19 @@ function FarmShopPhone:updatePhoneInput()
         end
     end)
 
-    -- X: очистить историю покупок (только когда открыта история).
+    -- X: очистить историю покупок. Первое нажатие — запрос подтверждения,
+    -- второе в течение окна — фактическая очистка (защита от случайной потери).
     self:handleKey(Input.KEY_x, function(phone)
-        if phone.activeTab == "history" then
+        if phone.activeTab ~= "history" then
+            return
+        end
+        local now = g_currentMission ~= nil and g_currentMission.time or 0
+        local pending = phone.historyClearPendingAt
+        if pending ~= nil and (now - pending) <= FarmShopPhone.HISTORY_CLEAR_CONFIRM_MS then
+            phone.historyClearPendingAt = nil
             phone:clearPurchaseHistory()
+        else
+            phone.historyClearPendingAt = now
         end
     end)
 end

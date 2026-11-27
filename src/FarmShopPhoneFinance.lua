@@ -18,7 +18,7 @@ end
 -- Отсутствие Lua-ошибки не доказывает списание. Если баланс не изменился сразу,
 -- проверка откладывается на ~1 с (деньги могут обновляться асинхронно);
 -- onUnconfirmed() вызывается только если списание так и не подтвердилось.
-function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconfirmed)
+function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconfirmed, kind)
     local farm = g_farmManager ~= nil and g_farmManager:getFarmById(farmId) or nil
     local balanceBefore = (farm ~= nil and farm.getBalance ~= nil) and farm:getBalance() or nil
 
@@ -48,6 +48,7 @@ function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconf
         amount = amount,
         before = balanceBefore,
         remaining = 3000,  -- 3 секунды вместо 1
+        kind = kind,
         onUnconfirmed = onUnconfirmed
     }
     print(string.format("[FarmShopPhone][Delivery] Списание %s не подтверждено сразу — отложенная проверка (3 с).",
@@ -121,7 +122,7 @@ function FarmShopPhone:chargeDeliveryFee()
     end, function()
         print("[FarmShopPhone][Delivery] WARNING: плата за доставку не подтверждена; повторного списания не будет.")
         notifyDeliveryFeeFailure()
-    end)
+    end, "delivery")
     if not chargedOk then
         print("[FarmShopPhone][Delivery] ERROR списания платы: " .. tostring(chargeErr))
         return false, "charge_error"
@@ -179,7 +180,7 @@ function FarmShopPhone:chargeCallFee()
         g_currentMission:addMoney(-fee, farmId, MoneyType.OTHER)
     end, function()
         print("[FarmShopPhone][Order] WARNING: плата за звонок не подтверждена; повторного списания не будет.")
-    end)
+    end, "call")
     if not chargedOk then
         print("[FarmShopPhone][Order] ERROR списания платы за звонок: " .. tostring(chargeErr))
         return false, "error"

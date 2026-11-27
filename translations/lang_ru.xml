@@ -33,7 +33,7 @@
         <text name="FSP_ORDER_PICKUP_DONE" text="Покупка оформлена. Заберите товар в магазине: %s" />
         <text name="FSP_DELIVERY_UNSAFE_GENERIC" text="Место доставки небезопасно" />
         <text name="FSP_DELIVERY_FALLBACK" text="Найдено безопасное альтернативное место доставки" />
-            <text name="FSP_UI_HISTORY" text="ИСТОРИЯ ПОКУПОК" />
+        <text name="FSP_UI_HISTORY" text="ИСТОРИЯ ПОКУПОК" />
         <text name="FSP_UI_HISTORY_TITLE" text="История покупок" />
         <text name="FSP_UI_HISTORY_CLOSE" text="Закрыть" />
         <text name="FSP_UI_HISTORY_EMPTY" text="История пуста" />
@@ -62,7 +62,5 @@
         <text name="FSP_UI_YEAR_SHORT" text="Год" />
         <text name="FSP_UI_HINT_HISTORY_1" text="↑ ↓ — прокрутка · TAB — назад" />
         <text name="FSP_UI_HINT_HISTORY_2" text="X — очистить историю · ESC — закрыть" />
-        <text name="FSP_UI_TAB_SHOPS" text="Магазины" />
-        <text name="FSP_UI_TAB_HISTORY" text="История" />
     </texts>
 </l10n>
