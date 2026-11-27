@@ -455,18 +455,15 @@ function FarmShopPhone:drawPhone()
         self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_TITLE"),
             hh.colX, hh.titleY, hh.colW, 0.036, 0.021, 0.72, 0.95, 0.29, 1)
 
-        -- Фон шапки убран: над списком остаётся только чистый текст колонок.
-
+        -- Пропорции: Магазин 26% | Способ 7% | Товар 27% | Доставка 13% | Звонок 11% | Итого 16%
         local cols = {
-            -- key, start, span, align ("left" or "right")
-            { key = "FSP_UI_HISTORY_STORE",       start = 0.000, span = 0.28, align = "left" },
-            { key = "FSP_UI_HISTORY_FULFILLMENT", start = 0.280, span = 0.16, align = "left" },
-            { key = "FSP_UI_HISTORY_AMOUNT",      start = 0.440, span = 0.16, align = "right" },
+            { key = "FSP_UI_HISTORY_STORE",       start = 0.000, span = 0.26, align = "left" },
+            { key = "FSP_UI_HISTORY_FULFILLMENT", start = 0.260, span = 0.07, align = "left" },
+            { key = "FSP_UI_HISTORY_AMOUNT",      start = 0.330, span = 0.27, align = "left" },
             { key = "FSP_UI_HISTORY_DELIVERY",    start = 0.600, span = 0.13, align = "right" },
             { key = "FSP_UI_HISTORY_CALL",        start = 0.730, span = 0.11, align = "right" },
             { key = "FSP_UI_HISTORY_TOTAL",       start = 0.840, span = 0.16, align = "right" }
         }
-        -- Рисуем заголовки колонок
         for _, col in ipairs(cols) do
             local x = hh.colX + hh.colW * col.start
             local w = hh.colW * col.span
@@ -478,92 +475,109 @@ function FarmShopPhone:drawPhone()
             end
         end
 
-        -- 2. СРЕДНЯЯ ОБЛАСТЬ: скроллируемый список покупок.
+        -- 2. СРЕДНЯЯ ОБЛАСТЬ: строки сгруппированы по месяцам (аккордеон).
+        local rows = FarmShopPhone:buildHistoryRows()
         local hasHist = (self.purchaseHistory and #self.purchaseHistory > 0)
         if not hasHist then
-            -- Пустое состояние: центрируем в области списка
             local emptyY = hl.topY - (hl.topY - hl.bottomY) * 0.5 - 0.015
             self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_EMPTY"),
                 hh.colX, emptyY, hh.colW, 0.03, 0.016, 0.62, 0.62, 0.62, 1)
         else
-            local showCount = math.min(hl.maxRows, #self.purchaseHistory)
-            local startIdx = math.max(1, #self.purchaseHistory - showCount + 1)
+            -- Одна строка в виде «воздуха»: исключаем её из числа видимых.
+            local maxVisible = math.max(1, math.floor((hl.topY - hl.bottomY) / hl.rowH) - 1)
+            FarmShopPhone:clampHistoryScroll(maxVisible, #rows)
+            local offset = FarmShopPhone.historyScrollOffset or 0
+            local visibleCount = math.min(maxVisible, #rows - offset)
+            local topPad = hl.rowH * 0.5
             local rowH = hl.rowH
-            -- Строим сверху вниз: первая строка сразу под шапкой, остальные ниже.
-            local firstRowY = hl.topY - rowH - 0.002
 
-            for i = startIdx, #self.purchaseHistory do
-                local entry = self.purchaseHistory[i]
-                local entryY = firstRowY - (i - startIdx) * rowH
-                local hovered = self.hoverId == "history_" .. i
+            for vi = 0, visibleCount - 1 do
+                local row = rows[offset + vi + 1]
+                if row ~= nil then
+                    local entryY = hl.topY - topPad - (vi + 1) * rowH
+                    local hovered = false
+                    if row.kind == "month" then
+                        hovered = self.hoverId == "history_month_" .. row.key
+                        drawFilledRect(hist.innerX + 0.005, entryY, hist.innerW - 0.01,
+                            rowH - 0.002, hovered and 0.20 or 0.14, hovered and 0.24 or 0.18,
+                            hovered and 0.16 or 0.12, 1)
+                        self:drawLeftAlignedText(row.label, hist.innerX + 0.015, entryY,
+                            hist.innerW - 0.03, rowH - 0.002, 0.012,
+                            0.85, 0.95, 0.45, 1)
+                    else
+                        local entry = row.entry
+                        hovered = self.hoverId == "history_" .. row.index
+                        local isEven = (vi % 2 == 0)
+                        local bgR, bgG, bgB = 0.08, 0.10, 0.11
+                        if not isEven then bgR, bgG, bgB = 0.10, 0.12, 0.14 end
+                        if hovered then bgR, bgG, bgB = 0.16, 0.20, 0.22 end
+                        drawFilledRect(hist.innerX + 0.005, entryY, hist.innerW - 0.01,
+                            rowH - 0.002, bgR, bgG, bgB, 1)
 
-                -- Обрезаем строки, выходящие за пределы области списка (простой клиппинг через проверку Y)
-                if entryY >= hl.bottomY - 0.002 then
-                    -- Зебра: чередующийся фон строк
-                    local isEven = ((i - startIdx) % 2 == 0)
-                    local bgR, bgG, bgB = 0.08, 0.10, 0.11
-                    if not isEven then
-                        bgR, bgG, bgB = 0.10, 0.12, 0.14
-                    end
-                    if hovered then
-                        bgR, bgG, bgB = 0.16, 0.20, 0.22
-                    end
-                    drawFilledRect(hist.innerX + 0.005, entryY - 0.002, hist.innerW - 0.01,
-                        rowH - 0.002, bgR, bgG, bgB, 1)
-
-                    local rowX = hl.rowX
-                    local rowW = hl.rowW
-
-                    -- Магазин (левая колонка)
-                    setTextColor(hovered and 0.72 or 1, hovered and 0.95 or 1,
-                        hovered and 0.29 or 1, 1)
-                    self:drawLeftAlignedText(
-                        FarmShopPhone:limitUtf8(entry.store or "", 26),
-                        rowX, entryY + 0.006, hh.colW * 0.28 - 0.008, rowH, 0.012,
-                        1, 1, 1, 1)
-
-                    -- Способ получения (левая колонка)
-                    local fulfillmentText = entry.fulfillment == "pickup"
-                        and FarmShopPhone:getText("FSP_UI_HISTORY_PICKUP")
-                        or FarmShopPhone:getText("FSP_UI_HISTORY_DELIVERY_TYPE")
-                    self:drawLeftAlignedText(
-                        fulfillmentText,
-                        rowX + hh.colW * 0.280 + 0.004, entryY + 0.006, hh.colW * 0.16 - 0.008, rowH, 0.011,
-                        0.85, 0.9, 0.95, 1)
-
-                    -- Колонка "Товар" (кол=2) — наименования предметов; финансовые — справа.
-                    local itemNames = entry.itemNames or ""
-                    local cells = {
-                        { value = itemNames ~= "" and itemNames or "—", col = 2, align = "left" }, -- Item names
-                        { value = (entry.deliveryFee and entry.deliveryFee > 0)
-                                    and formatHistoryMoney(entry.deliveryFee) or "", col = 3 }, -- Delivery
-                        { value = (entry.callFee and entry.callFee > 0)
-                                    and formatHistoryMoney(entry.callFee) or "", col = 4 }, -- Call
-                        { value = formatHistoryMoney(entry.total or 0), col = 5 } -- Total
-                    }
-                    for _, cell in ipairs(cells) do
-                        local col = cols[cell.col + 1]  -- +1 because cols[0] is store
-                        local x = hh.colX + hh.colW * col.start
-                        local w = hh.colW * col.span
-                        local align = cell.align or "right"
-                        if cell.col == 5 then
-                            -- Итого: акцентный цвет, полужирный
-                            self:drawRightAlignedText(cell.value, x, entryY + 0.006, w - 0.004, rowH, 0.0125,
-                                0.95, 0.85, 0.20, 1)
-                        elseif cell.col == 2 and align == "left" then
-                            -- Товар (наименования): выравнивание по левому краю, чуть меньше шрифт
-                            self:drawLeftAlignedText(cell.value, x + 0.004, entryY + 0.006, w - 0.008, rowH, 0.0105,
-                                hovered and 0.72 or 0.9, hovered and 0.95 or 0.95, hovered and 0.29 or 0.9, 1)
-                        else
-                            self:drawRightAlignedText(cell.value, x, entryY + 0.006, w - 0.004, rowH, 0.011,
-                                hovered and 0.72 or 0.9, hovered and 0.95 or 0.95, hovered and 0.29 or 0.9, 1)
+                        -- Магазин
+                        self:drawLeftAlignedText(
+                            FarmShopPhone:limitUtf8(entry.store or "", 22),
+                            hh.colX + hh.colW * 0.000 + 0.004, entryY,
+                            hh.colW * 0.26 - 0.008, rowH, 0.011, 1, 1, 1, 1)
+                        -- Способ получения
+                        local fulfillmentText = entry.fulfillment == "pickup"
+                            and FarmShopPhone:getText("FSP_UI_HISTORY_PICKUP")
+                            or FarmShopPhone:getText("FSP_UI_HISTORY_DELIVERY_TYPE")
+                        self:drawLeftAlignedText(fulfillmentText,
+                            hh.colX + hh.colW * 0.260 + 0.002, entryY,
+                            hh.colW * 0.07 - 0.004, rowH, 0.010, 0.85, 0.9, 0.95, 1)
+                        -- Товар: перенос по словам, 3 строки максимум
+                        local itemText = (entry.itemNames ~= nil and entry.itemNames ~= "")
+                            and entry.itemNames or "—"
+                        local itemLines = FarmShopPhone:wrapTextByChars(itemText, 22)
+                        local maxLines = math.min(3, #itemLines)
+                        local lineH = 0.014
+                        local blockH = maxLines * lineH
+                        local blockY = entryY + (rowH - blockH) * 0.5
+                        for li = 1, maxLines do
+                            self:drawLeftAlignedText(itemLines[li],
+                                hh.colX + hh.colW * 0.330 + 0.004,
+                                blockY + (li - 1) * lineH, hh.colW * 0.27 - 0.008,
+                                lineH, 0.0105,
+                                hovered and 0.72 or 0.9, hovered and 0.95 or 0.95,
+                                hovered and 0.29 or 0.9, 1)
+                        end
+                        -- Доставка / Звонок / Итого
+                        local money = {
+                            { start = 0.600, span = 0.13, value = (entry.deliveryFee and entry.deliveryFee > 0)
+                                and formatHistoryMoney(entry.deliveryFee) or "" },
+                            { start = 0.730, span = 0.11, value = (entry.callFee and entry.callFee > 0)
+                                and formatHistoryMoney(entry.callFee) or "" },
+                            { start = 0.840, span = 0.16, value = formatHistoryMoney(entry.total or 0) }
+                        }
+                        for mi, cell in ipairs(money) do
+                            local x = hh.colX + hh.colW * cell.start
+                            local w = hh.colW * cell.span
+                            if mi == 3 then
+                                self:drawRightAlignedText(cell.value, x, entryY, w - 0.004, rowH, 0.012,
+                                    0.95, 0.85, 0.20, 1)
+                            else
+                                self:drawRightAlignedText(cell.value, x, entryY, w - 0.004, rowH, 0.011,
+                                    0.9, 0.95, 0.9, 1)
+                            end
                         end
                     end
-                    setTextColor(1, 1, 1, 1)
                 end
+            end
+
+            -- Полоса прокрутки: появляется только если строк больше, чем вмещает область.
+            if #rows > maxVisible then
+                local trackX = hh.colX + hh.colW - 0.004
+                local trackY = hl.bottomY
+                local trackH = hl.topY - hl.bottomY
+                drawFilledRect(trackX, trackY, 0.002, trackH, 0.18, 0.22, 0.24, 1)
+                local thumbH = math.max(0.03, trackH * maxVisible / #rows)
+                local thumbY = trackY + (trackH - thumbH) * (offset / math.max(1, #rows - maxVisible))
+                drawFilledRect(trackX, thumbY, 0.002, thumbH, 0.72, 0.95, 0.29, 1)
             end
         end
 
+        
         -- 3. НИЖНЯЯ ПЛАШКА (ФУТЕР): подсказки + кнопка закрытия.
         setTextColor(0.62, 0.62, 0.62, 1)
         renderText(hist.innerX + 0.02, hf.hint1Y, 0.011,

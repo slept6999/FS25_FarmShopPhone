@@ -47,6 +47,19 @@
         <text name="FSP_UI_HISTORY_CLEAR_CONFIRM" text="Нажмите ещё раз для подтверждения" />
         <text name="FSP_UI_HISTORY_PICKUP" text="Самовывоз" />
         <text name="FSP_UI_HISTORY_DELIVERY_TYPE" text="Доставка" />
+        <text name="FSP_UI_MONTH_1" text="Январь" />
+        <text name="FSP_UI_MONTH_2" text="Февраль" />
+        <text name="FSP_UI_MONTH_3" text="Март" />
+        <text name="FSP_UI_MONTH_4" text="Апрель" />
+        <text name="FSP_UI_MONTH_5" text="Май" />
+        <text name="FSP_UI_MONTH_6" text="Июнь" />
+        <text name="FSP_UI_MONTH_7" text="Июль" />
+        <text name="FSP_UI_MONTH_8" text="Август" />
+        <text name="FSP_UI_MONTH_9" text="Сентябрь" />
+        <text name="FSP_UI_MONTH_10" text="Октябрь" />
+        <text name="FSP_UI_MONTH_11" text="Ноябрь" />
+        <text name="FSP_UI_MONTH_12" text="Декабрь" />
+        <text name="FSP_UI_YEAR_SHORT" text="Год" />
         <text name="FSP_UI_HINT_HISTORY_1" text="↑ ↓ — прокрутка · TAB — назад" />
         <text name="FSP_UI_HINT_HISTORY_2" text="X — очистить историю · ESC — закрыть" />
         <text name="FSP_UI_TAB_SHOPS" text="Магазины" />

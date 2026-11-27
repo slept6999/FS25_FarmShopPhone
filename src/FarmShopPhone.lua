@@ -588,6 +588,102 @@ function FarmShopPhone:installSaveHook()
     print("[FarmShopPhone][History] Save hook installed (FSCareerMissionInfo.saveToXMLFile).")
 end
 
+--- История: состояние аккордеона и прокрутки (в памяти, не сохраняется на диск).
+FarmShopPhone.historyCollapsed = FarmShopPhone.historyCollapsed or {}
+FarmShopPhone.historyScrollOffset = 0
+
+--- Возвращает локализованное название месяца.
+function FarmShopPhone:getMonthName(month)
+    local m = math.max(1, math.min(12, math.floor(tonumber(month) or 1)))
+    return FarmShopPhone:getText("FSP_UI_MONTH_" .. m)
+end
+
+--- Перестраивает плоский список истории в группы по месяцам.
+-- Возвращает массив строк {kind="month"|"entry", key, entry, index, label}.
+function FarmShopPhone:buildHistoryRows()
+    local rows = {}
+    local groups = {}
+    local history = self.purchaseHistory or {}
+    for index, entry in ipairs(history) do
+        local year = math.floor(tonumber(entry.year) or 0)
+        local month = math.floor(tonumber(entry.month) or 0)
+        local key = string.format("%04d-%02d", year, month)
+        if groups[key] == nil then
+            groups[key] = { year = year, month = month, entries = {}, total = 0 }
+        end
+        local g = groups[key]
+        table.insert(g.entries, { index = index, entry = entry })
+        g.total = g.total + (tonumber(entry.total) or 0)
+    end
+    local keys = {}
+    for key in pairs(groups) do table.insert(keys, key) end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local g = groups[key]
+        local collapsed = self.historyCollapsed[key] == true
+        local arrow = collapsed and "▶ " or "▼ "
+        local label = string.format("%s%s, %s %d (Итого: %s €)",
+            arrow, self:getMonthName(g.month), FarmShopPhone:getText("FSP_UI_YEAR_SHORT"),
+            g.year, tostring(math.floor(g.total + 0.5)))
+        table.insert(rows, { kind = "month", key = key, label = label, collapsed = collapsed,
+                             total = g.total, month = g.month, year = g.year })
+        if not collapsed then
+            for _, item in ipairs(g.entries) do
+                table.insert(rows, { kind = "entry", key = key, index = item.index, entry = item.entry })
+            end
+        end
+    end
+    return rows
+end
+
+--- Переключает раскрытие месяца.
+function FarmShopPhone:toggleHistoryMonth(key)
+    self.historyCollapsed[key] = not (self.historyCollapsed[key] == true)
+end
+
+--- Ограничивает смещение прокрутки истории.
+function FarmShopPhone:clampHistoryScroll(maxVisible, totalRows)
+    local maxOffset = math.max(0, (totalRows or 0) - (maxVisible or 1))
+    self.historyScrollOffset = math.max(0, math.min(maxOffset, self.historyScrollOffset or 0))
+end
+
+--- Разбивает текст по словам на строки (FS25 renderText не умеет wordWrap).
+function FarmShopPhone:wrapTextByChars(value, maxChars)
+    local text = tostring(value or "")
+    local words = {}
+    for word in text:gmatch("%S+") do table.insert(words, word) end
+    local lines, current = {}, ""
+    local function utfLen(s)
+        local n = 0
+        for _ in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do n = n + 1 end
+        return n
+    end
+    for _, word in ipairs(words) do
+        local candidate = current == "" and word or (current .. " " .. word)
+        if utfLen(candidate) <= maxChars then
+            current = candidate
+        else
+            if current ~= "" then table.insert(lines, current) end
+            current = word
+            if utfLen(current) > maxChars then
+                local part, count = "", 0
+                for ch in current:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                    part = part .. ch
+                    count = count + 1
+                    if count >= maxChars then
+                        table.insert(lines, part)
+                        part, count = "", 0
+                    end
+                end
+                current = part
+            end
+        end
+    end
+    if current ~= "" then table.insert(lines, current) end
+    if #lines == 0 then table.insert(lines, "") end
+    return lines
+end
+
 --- Сохраняет историю покупок в папке сохранения игры (purchase_history.json).
 -- Пишем во временный файл и переименовываем: при обрыве записи не останется нулевого файла.
 function FarmShopPhone:savePurchaseHistory()

@@ -158,26 +158,44 @@ function FarmShopPhone:getInteractiveElements()
             end
         })
 
-        -- Строки истории (наведение для подсветки) — используем layout.histList.
+        -- Строки истории и плашки месяцев — те же координаты, что в UI.
         local hasHist = (self.purchaseHistory and #self.purchaseHistory > 0)
         if hasHist and layout.histList ~= nil then
             local hl = layout.histList
-            local showCount = math.min(hl.maxRows, #self.purchaseHistory)
-            local startIdx = math.max(1, #self.purchaseHistory - showCount + 1)
-            -- Строим сверху вниз, как в UI.
-            local firstRowY = hl.topY - hl.rowH - 0.002
-            for i = startIdx, #self.purchaseHistory do
-                local entryY = firstRowY - (i - startIdx) * hl.rowH
-                -- Клиппинг: только строки внутри области списка.
-                if entryY >= hl.bottomY - 0.002 then
-                    table.insert(elements, {
-                        id = "history_" .. i,
-                        rect = {hist.innerX + 0.005, entryY - 0.002, hist.innerW - 0.01, hl.rowH - 0.002},
-                        enabled = true,
-                        action = function(self)
-                            -- Наведение для подсветки — пустое действие.
-                        end
-                    })
+            local rows = FarmShopPhone:buildHistoryRows()
+            -- Одна строка в виде «воздуха»: исключаем её из числа видимых.
+            local maxVisible = math.max(1, math.floor((hl.topY - hl.bottomY) / hl.rowH) - 1)
+            FarmShopPhone:clampHistoryScroll(maxVisible, #rows)
+            local offset = FarmShopPhone.historyScrollOffset or 0
+            local visibleCount = math.min(maxVisible, #rows - offset)
+            local topPad = hl.rowH * 0.5
+            for vi = 0, visibleCount - 1 do
+                local row = rows[offset + vi + 1]
+                if row ~= nil then
+                    local entryY = hl.topY - topPad - (vi + 1) * hl.rowH
+                    local rect = {hist.innerX + 0.005, entryY, hist.innerW - 0.01, hl.rowH - 0.002}
+                    if row.kind == "month" then
+                        local key = row.key
+                        table.insert(elements, {
+                            id = "history_month_" .. key,
+                            rect = rect,
+                            enabled = true,
+                            action = function(self)
+                                self:toggleHistoryMonth(key)
+                                FarmShopPhone:clampHistoryScroll(maxVisible, #FarmShopPhone:buildHistoryRows())
+                            end
+                        })
+                    else
+                        local index = row.index
+                        table.insert(elements, {
+                            id = "history_" .. index,
+                            rect = rect,
+                            enabled = true,
+                            action = function(self)
+                                -- Наведение для подсветки — пустое действие.
+                            end
+                        })
+                    end
                 end
             end
         end
@@ -330,7 +348,23 @@ function FarmShopPhone:updatePhoneInput()
     self.keyStates["WHEEL_DOWN"] = wheelDown
     local maxOffset = math.max(1, #self.stores - ui.rows + 1)
 
-    if overList and wheelUp and not upWas then
+    if self.activeTab == "history" then
+        -- История: колесо прокручивает сгруппированный список.
+        local layout = self:getUILayout()
+        local hl = layout.histList
+        local rows = self:buildHistoryRows()
+        if hl ~= nil and #rows > 0 then
+            -- Одна строка в виде «воздуха»: исключаем её из числа видимых.
+            local maxVisible = math.max(1, math.floor((hl.topY - hl.bottomY) / hl.rowH) - 1)
+            if wheelUp and not upWas then
+                self.historyScrollOffset = math.max(0, (self.historyScrollOffset or 0) - 1)
+                self:clampHistoryScroll(maxVisible, #rows)
+            elseif wheelDown and not downWas then
+                self.historyScrollOffset = (self.historyScrollOffset or 0) + 1
+                self:clampHistoryScroll(maxVisible, #rows)
+            end
+        end
+    elseif overList and wheelUp and not upWas then
         self.storeScrollOffset = math.max(1, self.storeScrollOffset - 1)
         self.focusIndex = 0
     elseif overList and wheelDown and not downWas then
@@ -341,7 +375,7 @@ function FarmShopPhone:updatePhoneInput()
     -- Стрелки вверх/вниз: выбор магазина (обычный режим) / прокрутка истории (режим истории)
     self:handleKey(Input.KEY_up, function(phone)
         if phone.activeTab == "history" and phone.purchaseHistory and #phone.purchaseHistory > 0 then
-            -- История: прокрутка вверх (можно добавить scroll offset для истории при необходимости)
+            phone.historyScrollOffset = math.max(0, (phone.historyScrollOffset or 0) - 1)
         else
             -- Обычный режим: выбор магазина
             if #phone.stores > 0 then
@@ -354,7 +388,15 @@ function FarmShopPhone:updatePhoneInput()
     end)
     self:handleKey(Input.KEY_down, function(phone)
         if phone.activeTab == "history" and phone.purchaseHistory and #phone.purchaseHistory > 0 then
-            -- История: прокрутка вниз
+            phone.historyScrollOffset = (phone.historyScrollOffset or 0) + 1
+            local rows = phone:buildHistoryRows()
+            local layout = phone:getUILayout()
+            local hl = layout.histList
+            if hl ~= nil then
+                -- Одна строка в виде «воздуха»: исключаем её из числа видимых.
+            local maxVisible = math.max(1, math.floor((hl.topY - hl.bottomY) / hl.rowH) - 1)
+                phone:clampHistoryScroll(maxVisible, #rows)
+            end
         else
             -- Обычный режим: выбор магазина
             if #phone.stores > 0 then

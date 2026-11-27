@@ -47,6 +47,19 @@
         <text name="FSP_UI_HISTORY_CLEAR_CONFIRM" text="Press again to confirm" />
         <text name="FSP_UI_HISTORY_PICKUP" text="Pickup" />
         <text name="FSP_UI_HISTORY_DELIVERY_TYPE" text="Delivery" />
+        <text name="FSP_UI_MONTH_1" text="January" />
+        <text name="FSP_UI_MONTH_2" text="February" />
+        <text name="FSP_UI_MONTH_3" text="March" />
+        <text name="FSP_UI_MONTH_4" text="April" />
+        <text name="FSP_UI_MONTH_5" text="May" />
+        <text name="FSP_UI_MONTH_6" text="June" />
+        <text name="FSP_UI_MONTH_7" text="July" />
+        <text name="FSP_UI_MONTH_8" text="August" />
+        <text name="FSP_UI_MONTH_9" text="September" />
+        <text name="FSP_UI_MONTH_10" text="October" />
+        <text name="FSP_UI_MONTH_11" text="November" />
+        <text name="FSP_UI_MONTH_12" text="December" />
+        <text name="FSP_UI_YEAR_SHORT" text="Year" />
         <text name="FSP_UI_HINT_HISTORY_1" text="UP/DOWN - scroll · TAB - back" />
         <text name="FSP_UI_HINT_HISTORY_2" text="X - clear history · ESC - close" />
         <text name="FSP_UI_TAB_SHOPS" text="Shops" />
