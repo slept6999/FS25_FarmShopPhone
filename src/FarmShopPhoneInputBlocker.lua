@@ -100,6 +100,46 @@ function FarmShopPhoneInputBlocker:installTriggerProbe()
     log("trigger probe installed on ShopTrigger:triggerCallback")
 end
 
+--- Фолбэк физического разрешения: вызов activatable триггера магазина.
+-- Практика FS25 показала, что ShopTrigger:triggerCallback связывается движком
+-- при создании триггера (до загрузки мода), поэтому наш перехват может не вызываться.
+-- ShopTriggerActivatable:run() вызывается динамически через activatableObjectsSystem,
+-- то есть точно в момент физической активации триггера игроком.
+function FarmShopPhoneInputBlocker:installActivatableProbe()
+    if self.activatableWrapped or ShopTriggerActivatable == nil
+            or ShopTriggerActivatable.run == nil then
+        return
+    end
+
+    local module = self
+    local original = ShopTriggerActivatable.run
+    local function wrapped(superFunc, selfActivatable, ...)
+        module.physicalAllow = true
+        log("physical ShopTrigger activatable run detected")
+        local results = { pcall(superFunc, selfActivatable, ...) }
+        module.physicalAllow = false
+        if not results[1] then
+            error(results[2], 0)
+        end
+        return unpack(results, 2)
+    end
+
+    local result
+    if Utils ~= nil and Utils.overwrittenFunction ~= nil then
+        result = Utils.overwrittenFunction(original, wrapped)
+    else
+        result = function(selfActivatable, ...)
+            return wrapped(original, selfActivatable, ...)
+        end
+    end
+
+    self.originalActivatableRun = original
+    self.activatableWrapper = result
+    ShopTriggerActivatable.run = result
+    self.activatableWrapped = true
+    log("activatable probe installed on ShopTriggerActivatable:run")
+end
+
 --- Перехват g_gui.changeScreen: блокирует только ShopMenu без разрешённого основания.
 function FarmShopPhoneInputBlocker:installScreenGate()
     if self.screenWrapped or g_gui == nil or g_gui.changeScreen == nil then
@@ -114,6 +154,9 @@ function FarmShopPhoneInputBlocker:installScreenGate()
             if module.phoneAllow then
                 allowed, reason = true, "phone"
                 module.phoneAllow = false
+            elseif module.physicalAllow then
+                allowed, reason = true, "physical_trigger"
+                module.physicalAllow = false
             elseif module:isInsideShopTrigger() then
                 allowed, reason = true, "physical_trigger"
             end
@@ -150,7 +193,9 @@ function FarmShopPhoneInputBlocker:install()
         self.insideTriggers = {}
     end
     self.phoneAllow = false
+    self.physicalAllow = false
     self:installTriggerProbe()
+    self:installActivatableProbe()
     self:installScreenGate()
     self.installed = true
     log("installed: remote ShopMenu blocked, phone and physical triggers allowed")
@@ -174,6 +219,17 @@ function FarmShopPhoneInputBlocker:uninstall()
         end
     end
 
+    if self.activatableWrapped then
+        if ShopTriggerActivatable ~= nil and ShopTriggerActivatable.run == self.activatableWrapper then
+            local okRestore = pcall(function()
+                ShopTriggerActivatable.run = self.originalActivatableRun
+            end)
+            log("activatable probe %s", okRestore and "restored" or "restore FAILED")
+        else
+            log("WARNING: activatable probe no longer ours; original NOT restored")
+        end
+    end
+
     if self.screenWrapped then
         if g_gui ~= nil and g_gui.changeScreen == self.guiWrapper then
             local okRestore = pcall(function()
@@ -189,6 +245,10 @@ function FarmShopPhoneInputBlocker:uninstall()
     self.phoneAllow = false
     self.originalTriggerCallback = nil
     self.triggerWrapper = nil
+    self.originalActivatableRun = nil
+    self.activatableWrapper = nil
+    self.activatableWrapped = false
+    self.physicalAllow = false
     self.guiOriginal = nil
     self.guiWrapper = nil
     self.triggerWrapped = false
