@@ -1,11 +1,8 @@
-﻿-- FarmShopPhoneInputBlocker.lua — ДИАГНОСТИЧЕСКИЙ модуль FS25 Farm Shop Phone.
--- Блокировки НЕТ. Модуль логирует:
---   1) состояние InputAction.TOGGLE_STORE и его actionEvents (только чтение);
---   2) вызовы g_currentMission.onToggleStore, если метод существует;
---   3) каждый переход в ShopMenu через g_gui.changeScreen со стеком вызова.
--- Оригинальные функции ВСЕГДА вызываются; интерфейс модуль не открывает и не закрывает.
--- Не трогает inputBinding/actionEvents (только читает), ACTIVATE_OBJECT,
--- ShopTriggerActivatable:run(), покупательные станции и телефонную логику.
+﻿-- FarmShopPhoneInputBlocker.lua — FS25 Farm Shop Phone.
+-- Точечная блокировка стандартного удалённого открытия общего ShopMenu.
+-- Точка контроля: g_gui.changeScreen(nil, ShopMenu) — подтверждена в игре 28.11.2026.
+-- Разрешены только: физический ShopTrigger (по фактe onEnter/onLeave) и явный
+-- одноразовый обход от телефона мода. Никаких InputBinding/ACTIVATE_OBJECT/actionEvents.
 
 FarmShopPhoneInputBlocker = {}
 
@@ -15,36 +12,16 @@ local function log(fmt, ...)
     print(TAG .. " " .. string.format(fmt, ...))
 end
 
-local function traceLines(limit)
-    if debug == nil or debug.traceback == nil then
-        return { "<debug.traceback unavailable>" }
+local function isShopMenuCall(...)
+    if ShopMenu == nil then
+        return false
     end
-    local ok, raw = pcall(debug.traceback, "", 2)
-    if not ok or raw == nil then
-        return { "<traceback failed>" }
-    end
-    local lines = {}
-    for line in tostring(raw):gmatch("[^\r\n]+") do
-        if #lines >= limit then break end
-        local trimmed = line:match("^%s*(.-)%s*$")
-        if trimmed ~= "" and trimmed ~= "stack traceback:" then
-            table.insert(lines, trimmed)
+    for i = 1, select("#", ...) do
+        if select(i, ...) == ShopMenu then
+            return true
         end
     end
-    return lines
-end
-
-local function guiState()
-    local name = "<nil>"
-    local visible = false
-    if g_gui ~= nil then
-        name = tostring(g_gui.currentGuiName or "<none>")
-        if g_gui.getIsGuiVisible ~= nil then
-            local ok, value = pcall(g_gui.getIsGuiVisible, g_gui)
-            if ok then visible = value == true end
-        end
-    end
-    return name, visible
+    return false
 end
 
 local function nearestStoreDistance()
@@ -65,80 +42,94 @@ local function nearestStoreDistance()
     return best
 end
 
---- Read-only снимок состояния действия TOGGLE_STORE.
-function FarmShopPhoneInputBlocker:probeInputBinding()
-    local action = InputAction ~= nil and InputAction.TOGGLE_STORE or nil
-    log("PROBE InputAction.TOGGLE_STORE=%s g_inputBinding=%s",
-        tostring(action), tostring(g_inputBinding ~= nil))
-    if action == nil or g_inputBinding == nil then
-        return
-    end
-
-    local nameAction, events
-    pcall(function()
-        nameAction = g_inputBinding.nameActions ~= nil
-            and g_inputBinding.nameActions[action] or nil
-        events = g_inputBinding.actionEvents ~= nil
-            and g_inputBinding.actionEvents[action] or nil
-    end)
-    log("PROBE nameAction=%s actionEvents=%s", tostring(nameAction),
-        events ~= nil and tostring(#events) or "nil")
-
-    if events == nil then
-        return
-    end
-    for i, event in ipairs(events) do
-        local callback = event ~= nil and event.callback or nil
-        local source = "?"
-        if callback ~= nil and debug ~= nil and debug.getinfo ~= nil then
-            local ok, info = pcall(debug.getinfo, callback, "nSl")
-            if ok and info ~= nil then
-                source = tostring(info.short_src) .. ":" .. tostring(info.linedefined)
-            end
-        end
-        log("PROBE event[%d] callback=%s source=%s target=%s", i,
-            tostring(callback), source, tostring(event ~= nil and event.targetObject or nil))
-    end
+--- Одноразовое разрешение на открытие ShopMenu из телефона мода.
+function FarmShopPhoneInputBlocker:allowNextShopMenu()
+    self.phoneAllow = true
 end
 
---- Диагностическая обёртка перехода в ShopMenu: логирует стек вызова.
-function FarmShopPhoneInputBlocker:installScreenProbe()
+function FarmShopPhoneInputBlocker:clearShopMenuPermission()
+    self.phoneAllow = false
+end
+
+--- Игрок физически находится хотя бы в одном ShopTrigger.
+-- Основание — факт onEnter/onLeave для g_localPlayer.rootNode, не расстояние
+-- и не getIsActivatable().
+function FarmShopPhoneInputBlocker:isInsideShopTrigger()
+    for trigger, inside in pairs(self.insideTriggers or {}) do
+        if trigger ~= nil and inside == true then
+            return true
+        end
+    end
+    return false
+end
+
+--- Перехват ShopTrigger:triggerCallback только для отслеживания состояния игрока.
+-- Сигнатура проверена по dataS/scripts/triggers/ShopTrigger.lua (скрипт v1.20.0.0):
+-- triggerCallback(triggerId, otherId, onEnter, onLeave, onStay).
+function FarmShopPhoneInputBlocker:installTriggerProbe()
+    if self.triggerWrapped or ShopTrigger == nil or ShopTrigger.triggerCallback == nil then
+        return
+    end
+
+    local module = self
+    local original = ShopTrigger.triggerCallback
+    local function wrapped(superFunc, selfTrigger, triggerId, otherId, onEnter, onLeave, onStay)
+        if g_localPlayer ~= nil and otherId == g_localPlayer.rootNode then
+            if onEnter then
+                module.insideTriggers[selfTrigger] = true
+            elseif onLeave then
+                module.insideTriggers[selfTrigger] = nil
+            end
+        end
+        return superFunc(selfTrigger, triggerId, otherId, onEnter, onLeave, onStay)
+    end
+
+    local result
+    if Utils ~= nil and Utils.overwrittenFunction ~= nil then
+        result = Utils.overwrittenFunction(original, wrapped)
+    else
+        result = function(selfTrigger, triggerId, otherId, onEnter, onLeave, onStay)
+            return wrapped(original, selfTrigger, triggerId, otherId, onEnter, onLeave, onStay)
+        end
+    end
+
+    self.originalTriggerCallback = original
+    self.triggerWrapper = result
+    ShopTrigger.triggerCallback = result
+    self.triggerWrapped = true
+    log("trigger probe installed on ShopTrigger:triggerCallback")
+end
+
+--- Перехват g_gui.changeScreen: блокирует только ShopMenu без разрешённого основания.
+function FarmShopPhoneInputBlocker:installScreenGate()
     if self.screenWrapped or g_gui == nil or g_gui.changeScreen == nil then
         return
     end
+
     local module = self
     local original = g_gui.changeScreen
     local wrapper = function(selfGui, ...)
-        local isShop = false
-        for i = 1, select("#", ...) do
-            local value = select(i, ...)
-            if ShopMenu ~= nil and value == ShopMenu then
-                isShop = true
+        if isShopMenuCall(...) then
+            local allowed, reason = false, "no_permission"
+            if module.phoneAllow then
+                allowed, reason = true, "phone"
+                module.phoneAllow = false
+            elseif module:isInsideShopTrigger() then
+                allowed, reason = true, "physical_trigger"
             end
-        end
-        if isShop then
-            local beforeName, beforeVisible = guiState()
-            local distance = nearestStoreDistance()
-            log("SCREEN ShopMenu requested: guiBefore=%s visibleBefore=%s nearestStore=%s",
-                beforeName, tostring(beforeVisible),
-                distance ~= nil and string.format("%.1fm", distance) or "n/a")
-            for _, line in ipairs(traceLines(8)) do
-                log("  TRACE %s", line)
+
+            if not allowed then
+                local distance = nearestStoreDistance()
+                log("BLOCKED ShopMenu: nearestStore=%s",
+                    distance ~= nil and string.format("%.1fm", distance) or "n/a")
+                return false
             end
+            log("ALLOWED ShopMenu: %s", reason)
         end
 
         local results = { pcall(original, selfGui, ...) }
         if not results[1] then
-            if isShop then
-                log("SCREEN ERROR: %s", tostring(results[2]))
-            end
             error(results[2], 0)
-        end
-
-        if isShop then
-            local afterName, afterVisible = guiState()
-            log("SCREEN ShopMenu opened: guiAfter=%s visibleAfter=%s",
-                afterName, tostring(afterVisible))
         end
         return unpack(results, 2)
     end
@@ -147,44 +138,7 @@ function FarmShopPhoneInputBlocker:installScreenProbe()
     self.guiWrapper = wrapper
     g_gui.changeScreen = wrapper
     self.screenWrapped = true
-    log("screen probe installed on g_gui.changeScreen")
-end
-
---- Диагностическая обёртка onToggleStore, если метод доступен на миссии.
-function FarmShopPhoneInputBlocker:wrapMissionToggle()
-    local mission = g_currentMission
-    if self.missionWrapped or mission == nil or mission.onToggleStore == nil then
-        return
-    end
-    local hadOwnField = false
-    local okRaw, ownValue = pcall(rawget, mission, "onToggleStore")
-    if okRaw then hadOwnField = ownValue ~= nil end
-
-    local module = self
-    local original = mission.onToggleStore
-    local wrapper = function(selfMission, ...)
-        module.toggleCalls = (module.toggleCalls or 0) + 1
-        local beforeName, beforeVisible = guiState()
-        log("CALL #%d: guiBefore=%s visibleBefore=%s",
-            module.toggleCalls, beforeName, tostring(beforeVisible))
-        local results = { pcall(original, selfMission, ...) }
-        if not results[1] then
-            log("ERROR #%d: %s", module.toggleCalls, tostring(results[2]))
-            error(results[2], 0)
-        end
-        local afterName, afterVisible = guiState()
-        log("RETURN #%d: guiAfter=%s visibleAfter=%s",
-            module.toggleCalls, afterName, tostring(afterVisible))
-        return unpack(results, 2)
-    end
-
-    self.mission = mission
-    self.original = original
-    self.hadOwnField = hadOwnField
-    self.wrapper = wrapper
-    mission.onToggleStore = wrapper
-    self.missionWrapped = true
-    log("mission probe installed on onToggleStore")
+    log("screen gate installed on g_gui.changeScreen")
 end
 
 function FarmShopPhoneInputBlocker:install()
@@ -192,30 +146,31 @@ function FarmShopPhoneInputBlocker:install()
         log("already installed; skipping")
         return false
     end
-    self:probeInputBinding()
-    self:installScreenProbe()
-    self:wrapMissionToggle()
+    if self.insideTriggers == nil then
+        self.insideTriggers = {}
+    end
+    self.phoneAllow = false
+    self:installTriggerProbe()
+    self:installScreenGate()
     self.installed = true
-    log("installed (diagnostic only, originals always called)")
+    log("installed: remote ShopMenu blocked, phone and physical triggers allowed")
     return true
 end
 
---- Снимает только те обёртки, которые всё ещё принадлежат модулю.
+--- Восстанавливаем только те перехваты, которые всё ещё принадлежат модулю.
 function FarmShopPhoneInputBlocker:uninstall()
     if not self.installed then
         return false
     end
 
-    if self.missionWrapped then
-        local mission = self.mission
-        if mission ~= nil and mission.onToggleStore == self.wrapper then
+    if self.triggerWrapped then
+        if ShopTrigger ~= nil and ShopTrigger.triggerCallback == self.triggerWrapper then
             local okRestore = pcall(function()
-                mission.onToggleStore = self.hadOwnField and self.original or nil
+                ShopTrigger.triggerCallback = self.originalTriggerCallback
             end)
-            log("mission probe %s (%d call(s))",
-                okRestore and "restored" or "restore FAILED", self.toggleCalls or 0)
+            log("trigger probe %s", okRestore and "restored" or "restore FAILED")
         else
-            log("WARNING: mission wrapper no longer ours; original NOT restored")
+            log("WARNING: trigger probe no longer ours; original NOT restored")
         end
     end
 
@@ -224,18 +179,19 @@ function FarmShopPhoneInputBlocker:uninstall()
             local okRestore = pcall(function()
                 g_gui.changeScreen = self.guiOriginal
             end)
-            log("screen probe %s", okRestore and "restored" or "restore FAILED")
+            log("screen gate %s", okRestore and "restored" or "restore FAILED")
         else
-            log("WARNING: screen wrapper no longer ours; original NOT restored")
+            log("WARNING: screen gate no longer ours; original NOT restored")
         end
     end
 
-    self.mission = nil
-    self.original = nil
-    self.wrapper = nil
+    self.insideTriggers = {}
+    self.phoneAllow = false
+    self.originalTriggerCallback = nil
+    self.triggerWrapper = nil
     self.guiOriginal = nil
     self.guiWrapper = nil
-    self.missionWrapped = false
+    self.triggerWrapped = false
     self.screenWrapped = false
     self.installed = false
     return true

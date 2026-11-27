@@ -46,9 +46,17 @@ function FarmShopPhone:openStoreInterface(store)
                     print("[FarmShopPhone][UI] ShopMenu недоступен.")
                     return false
                 end
+                -- Одноразовое разрешение на наш собственный вызов ShopMenu:
+                -- блокировщик разрешает только его и сразу сбрасывает флаг.
+                if FarmShopPhoneInputBlocker ~= nil then
+                    FarmShopPhoneInputBlocker:allowNextShopMenu()
+                end
                 local okNav, errNav = pcall(function()
                     g_gui:changeScreen(nil, ShopMenu)
                 end)
+                if FarmShopPhoneInputBlocker ~= nil then
+                    FarmShopPhoneInputBlocker:clearShopMenuPermission()
+                end
                 if not okNav then
                     print("[FarmShopPhone][UI] changeScreen(ShopMenu) failed: " .. tostring(errNav))
                     return false
