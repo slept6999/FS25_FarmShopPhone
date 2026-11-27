@@ -120,6 +120,26 @@ function FarmShopPhone:getInteractiveElements()
         end
     })
 
+    -- Вкладки переключения (если активен таб истории или магазинов)
+    if self.tabShopsRect ~= nil and self.tabHistoryRect ~= nil then
+        table.insert(elements, {
+            id = "tab_shops",
+            rect = self.tabShopsRect,
+            enabled = true,
+            action = function(self)
+                self.activeTab = "shops"
+            end
+        })
+        table.insert(elements, {
+            id = "tab_history",
+            rect = self.tabHistoryRect,
+            enabled = true,
+            action = function(self)
+                self.activeTab = "history"
+            end
+        })
+    end
+
     return elements
 end
 

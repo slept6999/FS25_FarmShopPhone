@@ -284,6 +284,27 @@ function FarmShopPhone:drawPhone()
         end
     end
 
+    -- Переключатель вкладок: Магазины / История
+    local tabY = ui.fulfillmentY + ui.cardH + 0.008
+    local tabW = ui.innerW * 0.48
+    local tabH = 0.026
+    local shopsTabX = ui.innerX + 0.004
+    local historyTabX = ui.innerX + ui.innerW - tabW - 0.004
+    local shopsActive = self.activeTab == "shops"
+    local historyActive = self.activeTab == "history"
+    -- Фон вкладок
+    drawFilledRect(shopsTabX, tabY, tabW, tabH, shopsActive and 0.17 or 0.13, shopsActive and 0.22 or 0.16, shopsActive and 0.13 or 0.17, 1)
+    drawFilledRect(historyTabX, tabY, tabW, tabH, historyActive and 0.17 or 0.13, historyActive and 0.22 or 0.16, historyActive and 0.13 or 0.17, 1)
+    -- Подсветка активной вкладки
+    if shopsActive then
+        drawFilledRect(shopsTabX, tabY, 0.004, tabH, 0.72, 0.95, 0.29, 1)
+    end
+    if historyActive then
+        drawFilledRect(historyTabX, tabY, 0.004, tabH, 0.72, 0.95, 0.29, 1)
+    end
+    self:drawCenteredText(FarmShopPhone:getText("FSP_UI_TAB_SHOPS"), shopsTabX, tabY + 0.004, tabW, tabH - 0.008, 0.015, shopsActive and 0.72 or 0.62, shopsActive and 0.95 or 0.62, shopsActive and 0.29 or 0.62, 1)
+    self:drawCenteredText(FarmShopPhone:getText("FSP_UI_TAB_HISTORY"), historyTabX, tabY + 0.004, tabW, tabH - 0.008, 0.015, historyActive and 0.72 or 0.62, historyActive and 0.95 or 0.62, historyActive and 0.29 or 0.62, 1)
+
     -- Заголовок способа получения — по центру, над карточками.
     self:drawCenteredText(FarmShopPhone:getText("FSP_UI_FULFILLMENT"),
         ui.innerX, ui.fulfillmentY + ui.cardH + 0.008, ui.innerW, 0.026, 0.016,
@@ -291,6 +312,9 @@ function FarmShopPhone:drawPhone()
 
     local pickupSelected = self.fulfillment == "pickup"
     local deliverySelected = self.fulfillment == "delivery"
+    local isHistory = self.activeTab == "history"
+    self.tabShopsRect = {shopsTabX, tabY, tabW, tabH}
+    self.tabHistoryRect = {historyTabX, tabY, tabW, tabH}
     local rowsShown = math.max(0, lastIndex - firstIndex + 1)
     local hasStore = #self.stores > 0
     local focusPickup = self.focusIndex == rowsShown + 1
@@ -335,6 +359,80 @@ function FarmShopPhone:drawPhone()
             self:drawIconSquare("check_lime", ui.deliveryX + ui.cardW - 0.028,
                 ui.fulfillmentY + 0.015, 0.02)
         end
+    end
+
+
+    -- Панель истории покупок (если активен таб history).
+    if isHistory then
+        -- Заголовок списка покупок
+        self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_STORE"),
+            ui.innerX, ui.fulfillmentY + 0.01, ui.innerW, 0.02, 0.013, 0.62, 0.62, 0.62, 1)
+        self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_FULFILLMENT"),
+            ui.innerX, ui.fulfillmentY + 0.026, ui.innerW, 0.02, 0.013, 0.62, 0.62, 0.62, 1)
+        self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_AMOUNT"),
+            ui.innerX, ui.fulfillmentY + 0.042, ui.innerW, 0.02, 0.013, 0.62, 0.62, 0.62, 1)
+        self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_DELIVERY"),
+            ui.innerX, ui.fulfillmentY + 0.058, ui.innerW, 0.02, 0.013, 0.62, 0.62, 0.62, 1)
+        self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CALL"),
+            ui.innerX, ui.fulfillmentY + 0.074, ui.innerW, 0.02, 0.013, 0.62, 0.62, 0.62, 1)
+        self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_TOTAL"),
+            ui.innerX, ui.fulfillmentY + 0.090, ui.innerW, 0.02, 0.013, 0.62, 0.62, 0.62, 1)
+        -- Проверяем, есть ли данные истории
+        local hasHist = (self.purchaseHistory and #self.purchaseHistory > 0)
+        if not hasHist then
+            setTextColor(0.5, 0.5, 0.5, 1)
+            renderText(ui.innerX + 0.02, ui.fulfillmentY + 0.15, 0.015,
+                FarmShopPhone:getText("FSP_UI_HISTORY_EMPTY"))
+            setTextColor(1, 1, 1, 1)
+        else
+            -- Простая прокрутка: показываем последние 10 записей
+            local showCount = math.min(10, #self.purchaseHistory)
+            local startIdx = math.max(1, #self.purchaseHistory - showCount + 1)
+            for i = startIdx, #self.purchaseHistory do
+                local entry = self.purchaseHistory[i]
+                local entryY = ui.fulfillmentY + 0.11 + (i - startIdx) * 0.06
+                -- Магазин
+                setTextColor(1, 1, 1, 1)
+                renderText(ui.innerX + 0.02, entryY, 0.011,
+                    FarmShopPhone:limitUtf8(entry.store or "", 22))
+                -- Способ получения
+                local fulfillmentText = entry.fulfillment == "pickup" and FarmShopPhone:getText("FSP_UI_HISTORY_PICKUP")
+                    or FarmShopPhone:getText("FSP_UI_HISTORY_DELIVERY_TYPE")
+                renderText(ui.innerX + 0.02 + 0.12, entryY, 0.011, fulfillmentText)
+                -- Сумма
+                renderText(ui.innerX + 0.02 + 0.24, entryY, 0.011,
+                    string.format("%s €", tostring(entry.purchaseAmount or 0)))
+                -- Доставка/Звонок
+                local delText = ""
+                if entry.deliveryFee and entry.deliveryFee > 0 then
+                    delText = string.format("%s €", tostring(entry.deliveryFee))
+                end
+                if entry.callFee and entry.callFee > 0 then
+                    delText = delText .. (delText ~= "" and " + " or "") .. string.format("%s €", tostring(entry.callFee))
+                end
+                renderText(ui.innerX + 0.02 + 0.36, entryY, 0.011, delText or "")
+                -- Время
+                renderText(ui.innerX + 0.02 + 0.48, entryY, 0.011,
+                    string.format("%s.%s %s", tostring(entry.day or "?"),
+                        string.format("%02d", tostring(entry.hour or 0)),
+                        string.format("%02d:%02d", tostring(entry.month or 1), tostring(entry.minute or 0))))
+                -- Подсветка текущей строки
+                if self.hoverId == "history_" .. i then
+                    setTextColor(0.72, 0.95, 0.29, 1)
+                else
+                    setTextColor(1, 1, 1, 1)
+                end
+            end
+        end
+        -- Подсказки навигации
+        setTextColor(0.5, 0.5, 0.5, 1)
+        renderText(ui.innerX + 0.02, ui.footerY + 0.03, 0.011,
+            FarmShopPhone:getText("FSP_UI_HINT_HISTORY_1"))
+        renderText(ui.innerX + 0.02, ui.footerY + 0.006, 0.011,
+            FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
+        setTextColor(1, 1, 1, 1)
+        -- Возвращаемся рано, карточки не рисуем
+        return
     end
 
     local cardIconSize = 0.022

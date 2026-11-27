@@ -1,4 +1,4 @@
--------------------------------------------------------------------------------
+﻿-------------------------------------------------------------------------------
 -- FarmShopPhone — фермерский телефон для FS25 (Farm Shop Phone for FS25)
 --
 -- Version: 0.2.6.6
@@ -256,6 +256,7 @@ end
 function FarmShopPhone:loadMap()
     self.isInitialized = true
     self.phoneOpen = false
+    self.activeTab = "shops"
     self.orderActive = false
     self.shopWasVisible = false
     self.deliveryApplied = false
@@ -372,4 +373,100 @@ function FarmShopPhone:abortOrder(reason)
     self:resetOrderContext()
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.CANCELLED
 end
+--- Добавляет запись о завершённой покупке в историю и сохраняет.
+function FarmShopPhone:addPurchaseHistoryEntry()
+    if not self.orderSettled then
+        return
+    end
+    local year, month, day, hour, minute = self:getCurrentGameTime()
+    local total = (self.evidenceSpent or 0) + (self.deliveryTotalCharges or 0) + (self.callFeeCharged and FarmShopPhone.CALL_FEE or 0)
+    local entry = {
+        store = self.orderStoreName or "",
+        fulfillment = self.fulfillment or "pickup",
+        purchaseAmount = self.evidenceSpent or 0,
+        deliveryFee = self.deliveryTotalCharges or 0,
+        callFee = self.callFeeCharged and FarmShopPhone.CALL_FEE or 0,
+        year = year,
+        month = month,
+        day = day,
+        hour = hour,
+        minute = minute,
+        objectsCount = self.evidenceObjects or 0,
+        total = total,
+    }
+    table.insert(self.purchaseHistory, entry)
+    self:savePurchaseHistory()
+    print(string.format("[FarmShopPhone][History] Entry added: %s, %s, total=%.2f", tostring(entry.store), tostring(entry.fulfillment), total))
+end
+
+--- Возвращает игровое время: год, месяц, день, час, минуту.
+-- FS25: g_currentMission.environment даёт day, month, year, hour, minute.
+function FarmShopPhone:getCurrentGameTime()
+    local env = g_currentMission ~= nil and g_currentMission.environment or nil
+    if env ~= nil then
+        local year = env.getYear ~= nil and env:getYear() or 0
+        local month = env.getMonth ~= nil and env:getMonth() or 0
+        local day = env.getDay ~= nil and env:getDay() or 0
+        local hour = env.getHour ~= nil and env:getHour() or 0
+        local minute = env.getMinute ~= nil and env:getMinute() or 0
+        return year, month, day, hour, minute
+    end
+    return 0, 0, 0, 0, 0
+end
+
+--- Сохраняет историю покупок в папке сохранения игры (purchase_history.json).
+function FarmShopPhone:savePurchaseHistory()
+    local savePath = FarmShopPhone:getSavegameDirectoryPath() .. "/purchase_history.json"
+    local data = {
+        purchaseHistory = self.purchaseHistory or {},
+        lastUpdate = os.date("%Y-%m-%d %H:%M:%S")
+    }
+    local json = require "json"
+    local file = io.open(savePath, "w")
+    if file then
+        file:write(json.encode(data))
+        file:close()
+    end
+end
+
+--- Загружает историю покупок из папки сохранения игры.
+function FarmShopPhone:loadPurchaseHistory()
+    local savePath = FarmShopPhone:getSavegameDirectoryPath() .. "/purchase_history.json"
+    local file = io.open(savePath, "r")
+    if file then
+        local content = file:read("*a")
+        file:close()
+        local json = require "json"
+        local data = json.decode(content)
+        self.purchaseHistory = data.purchaseHistory or {}
+        return true
+    end
+    return false
+end
+
+--- Очищает историю покупок.
+function FarmShopPhone:clearPurchaseHistory()
+    self.purchaseHistory = {}
+    self:savePurchaseHistory()
+end
+
+--- Получает путь к папке сохранения игры для хранения истории.
+function FarmShopPhone:getSavegameDirectoryPath()
+    local savePath = ""
+    if g_currentMission ~= nil and g_currentMission.missionInfo ~= nil then
+        if g_currentMission.missionInfo.savegameDirectory ~= nil then
+            savePath = g_currentMission.missionInfo.savegameDirectory
+        elseif g_currentMission.missionInfo.savegameDirectoryPath ~= nil then
+            savePath = g_currentMission.missionInfo.savegameDirectoryPath
+        end
+    end
+    if savePath == "" and g_currentMission ~= nil and g_currentMission.missionInfo ~= nil then
+        savePath = g_currentMission.missionInfo.savegameDirectory or ""
+    end
+    if savePath == "" then
+        savePath = getUserProfileAppPath() .. "/savegames/savegame1"
+    end
+    return savePath
+end
+
 
