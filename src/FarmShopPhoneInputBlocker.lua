@@ -226,6 +226,7 @@ function FarmShopPhoneInputBlocker:install()
     self.phoneAllow = false
     self.physicalAllow = false
     self.shopSession = false
+    self.sessionExitTimer = 0
     self:installTriggerProbe()
     self:installActivatableProbe()
     self:installScreenGate()
@@ -282,12 +283,50 @@ function FarmShopPhoneInputBlocker:uninstall()
     self.activatableWrapped = false
     self.physicalAllow = false
     self.shopSession = false
+    self.sessionExitTimer = 0
     self.guiOriginal = nil
     self.guiWrapper = nil
     self.triggerWrapped = false
     self.screenWrapped = false
     self.installed = false
     return true
+end
+
+--- Сбрасывает сессию, если магазин закрылся не через changeScreen (Esc, скрытие GUI).
+function FarmShopPhoneInputBlocker:update(dt)
+    if not self.installed or not self.shopSession then
+        return
+    end
+    if g_gui == nil then
+        self.shopSession = false
+        self.phoneAllow = false
+        self.physicalAllow = false
+        return
+    end
+
+    local name = tostring(g_gui.currentGuiName or "")
+    local visible = true
+    if g_gui.getIsGuiVisible ~= nil then
+        local ok, value = pcall(g_gui.getIsGuiVisible, g_gui)
+        if ok then
+            visible = value == true
+        end
+    end
+
+    local insideShop = (name == "ShopMenu" or name == "ShopConfigScreen")
+    if insideShop and visible then
+        self.sessionExitTimer = 0
+        return
+    end
+
+    self.sessionExitTimer = (self.sessionExitTimer or 0) + (tonumber(dt) or 0)
+    if self.sessionExitTimer >= 0.5 or not visible then
+        self.shopSession = false
+        self.phoneAllow = false
+        self.physicalAllow = false
+        self.sessionExitTimer = 0
+        log("shop session closed (gui=%s visible=%s)", name, tostring(visible))
+    end
 end
 
 function FarmShopPhoneInputBlocker:isInstalled()

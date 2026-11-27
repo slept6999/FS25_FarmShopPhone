@@ -462,10 +462,9 @@ function FarmShopPhone:processRestoreTimer(dt)
 end
 
 function FarmShopPhone:update(dt)
-    -- onToggleStore появляется на миссии позже loadMap(): тихо повторяем установку
-    -- диагностической обёртки до первого успеха. После установки вызовов нет.
-    if FarmShopPhoneInputBlocker ~= nil and not FarmShopPhoneInputBlocker:isInstalled() then
-        FarmShopPhoneInputBlocker:install(true)
+    -- Блокировщик проверяет, закрылся ли ShopMenu минуя changeScreen.
+    if FarmShopPhoneInputBlocker ~= nil and FarmShopPhoneInputBlocker.update ~= nil then
+        FarmShopPhoneInputBlocker:update(dt)
     end
 
     -- Обработка клавиши O (открыть/закрыть телефон) через edge detection.
