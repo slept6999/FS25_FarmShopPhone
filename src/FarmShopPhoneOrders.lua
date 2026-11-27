@@ -377,6 +377,9 @@ function FarmShopPhone:settleDeliveryFailure()
     -- Повторную покупку не создаём, плату за доставку не списываем.
     self.restoreTimer = 0
     self:restoreSpawnPlaces()
+    -- Частичная доставка: часть товара всё равно куплена и списана — фиксируем в истории
+    -- ДО обнуления буферов (иначе purchaseAmount/deliveryFee станут нулями).
+    -- Плата за доставку не списывалась, поэтому deliveryTotalCharges = 0.
     FarmShopPhone.deliveryTotalCharges = 0
     FarmShopPhone.deliveryFarmId = nil
     self.orderSettled = true
@@ -384,6 +387,9 @@ function FarmShopPhone:settleDeliveryFailure()
     if g_localPlayer ~= nil then
         g_localPlayer.isControlEnabled = true
     end
+    -- Запись в историю при частичной/неудачной доставке (при покупке деньги уже списаны).
+    FarmShopPhone:addPurchaseHistoryEntry()
+    FarmShopPhone.evidenceSpent = 0
 end
 
 --- Обработчик финансовых событий: только учёт стоимости покупок для платы за доставку.

@@ -232,12 +232,7 @@ function FarmShopPhone:drawPhone()
         else
             drawFilledRect(hist.frameX, hist.frameY, hist.frameW, hist.frameH, 0.10, 0.13, 0.16, 1)
         end
-        -- Внешняя обводка отдельного окна (4 полосы — аналог 9-slice без новых ассетов).
-        local b = 0.0025
-        drawFilledRect(hist.frameX, hist.frameY + hist.frameH - b, hist.frameW, b, 0.30, 0.36, 0.40, 1)
-        drawFilledRect(hist.frameX, hist.frameY, hist.frameW, b, 0.30, 0.36, 0.40, 1)
-        drawFilledRect(hist.frameX, hist.frameY, b, hist.frameH, 0.30, 0.36, 0.40, 1)
-        drawFilledRect(hist.frameX + hist.frameW - b, hist.frameY, b, hist.frameH, 0.30, 0.36, 0.40, 1)
+        -- Рамка правого окна намеренно не рисуется (чистый фон без обводки).
     end
 
     -- Фон экрана и три панели (шапка / контент / подвал) для левого окна.
@@ -460,10 +455,7 @@ function FarmShopPhone:drawPhone()
         self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_TITLE"),
             hh.colX, hh.titleY, hh.colW, 0.036, 0.021, 0.72, 0.95, 0.29, 1)
 
-        -- Фон шапки таблицы (контрастный)
-        drawFilledRect(hh.colX, hh.headerY - 0.006, hh.colW, hh.headerH + 0.006, 0.12, 0.16, 0.18, 1)
-        -- Разделительная линия под шапкой
-        drawFilledRect(hh.colX, hh.headerY + hh.headerH - 0.001, hh.colW, 0.0015, 0.3, 0.5, 0.55, 1)
+        -- Фон шапки убран: над списком остаётся только чистый текст колонок.
 
         local cols = {
             -- key, start, span, align ("left" or "right")
@@ -490,9 +482,9 @@ function FarmShopPhone:drawPhone()
         local hasHist = (self.purchaseHistory and #self.purchaseHistory > 0)
         if not hasHist then
             -- Пустое состояние: центрируем в области списка
-            local emptyY = hl.topY - (hl.topY - hl.bottomY) * 0.5
+            local emptyY = hl.topY - (hl.topY - hl.bottomY) * 0.5 - 0.015
             self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_EMPTY"),
-                hh.colX + hh.colW * 0.5, emptyY, hh.colW, 0.03, 0.016, 0.62, 0.62, 0.62, 1)
+                hh.colX, emptyY, hh.colW, 0.03, 0.016, 0.62, 0.62, 0.62, 1)
         else
             local showCount = math.min(hl.maxRows, #self.purchaseHistory)
             local startIdx = math.max(1, #self.purchaseHistory - showCount + 1)

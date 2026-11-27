@@ -402,6 +402,7 @@ function FarmShopPhone:loadMap()
     else
         print(string.format("[FarmShopPhone][History] Loaded %d entr(ies).", #self.purchaseHistory))
     end
+    self:installSaveHook()
     self:loadUiAssets()
     self:installFinanceHook()
     self:installPurchaseHooks()
@@ -544,9 +545,11 @@ function FarmShopPhone:addPurchaseHistoryEntry()
     }
     self.purchaseHistory = self.purchaseHistory or {}
     table.insert(self.purchaseHistory, entry)
-    self:savePurchaseHistory()
-    print(string.format("[FarmShopPhone][History] Entry added: store=%s fulfillment=%s items=%s item=%.2f delivery=%.2f call=%.2f total=%.2f (entries=%d)",
-        tostring(entry.store), tostring(entry.fulfillment), itemNames, purchaseAmt, deliveryAmt, callAmt, total, #self.purchaseHistory))
+    -- История живёт В ПАМЯТИ. На диск пишем только при сохранении игры
+    -- (хук FSCareerMissionInfo.saveToXMLFile), чтобы не было рассинхрона
+    -- при выходе игрока без сохранения.
+    print(string.format("[MOD DEBUG] Added purchase: %s, total: %.2f (in-memory entries=%d)",
+        tostring(entry.store), total, #self.purchaseHistory))
 end
 
 --- Возвращает игровое время: год, месяц, день, час, минуту.
@@ -564,40 +567,90 @@ function FarmShopPhone:getCurrentGameTime()
     return 0, 0, 0, 0, 0
 end
 
+--- Устанавливает хук сохранения игры: история пишется на диск ТОЛЬКО при Save Game.
+-- FSCareerMissionInfo.saveToXMLFile вызывается движком при каждом сохранении
+-- (проверенный паттерн из Courseplay / PalletDepot / NPCFavor).
+function FarmShopPhone:installSaveHook()
+    if self.saveHookInstalled then
+        return
+    end
+    if FSCareerMissionInfo == nil or FSCareerMissionInfo.saveToXMLFile == nil or Utils == nil then
+        print("[FarmShopPhone][History] WARNING: FSCareerMissionInfo.saveToXMLFile unavailable; " ..
+            "history will not be persisted on save.")
+        return
+    end
+    FSCareerMissionInfo.saveToXMLFile = Utils.appendedFunction(
+        FSCareerMissionInfo.saveToXMLFile,
+        function()
+            FarmShopPhone:savePurchaseHistory()
+        end)
+    self.saveHookInstalled = true
+    print("[FarmShopPhone][History] Save hook installed (FSCareerMissionInfo.saveToXMLFile).")
+end
+
 --- Сохраняет историю покупок в папке сохранения игры (purchase_history.json).
+-- Пишем во временный файл и переименовываем: при обрыве записи не останется нулевого файла.
 function FarmShopPhone:savePurchaseHistory()
     local savePath = FarmShopPhone:getSavegameDirectoryPath() .. "/purchase_history.json"
     local data = {
         purchaseHistory = self.purchaseHistory or {},
         lastUpdate = os.date("%Y-%m-%d %H:%M:%S")
     }
-    local json = require "json"
-    local file = io.open(savePath, "w")
+    local ok, encoded = pcall(function()
+        local json = require "json"
+        return json.encode(data)
+    end)
+    if not ok or not encoded or encoded == "" then
+        print("[FarmShopPhone][History] ERROR: failed to encode history JSON: " .. tostring(encoded))
+        return
+    end
+    local tmpPath = savePath .. ".tmp"
+    local file = io.open(tmpPath, "w")
     if file then
-        file:write(json.encode(data))
+        file:write(encoded)
         file:close()
+        os.remove(savePath)
+        os.rename(tmpPath, savePath)
+        print(string.format("[MOD DEBUG] Added purchase history: %d entr(ies) saved to %s",
+            #(self.purchaseHistory or {}), savePath))
+    else
+        print("[FarmShopPhone][History] ERROR: cannot open history file for write: " .. tostring(savePath))
     end
 end
 
 --- Загружает историю покупок из папки сохранения игры.
+-- Пустой/битый файл не считается ошибкой: стартуем с пустой историей.
 function FarmShopPhone:loadPurchaseHistory()
     local savePath = FarmShopPhone:getSavegameDirectoryPath() .. "/purchase_history.json"
     local file = io.open(savePath, "r")
-    if file then
-        local content = file:read("*a")
-        file:close()
-        local json = require "json"
-        local data = json.decode(content)
-        self.purchaseHistory = data.purchaseHistory or {}
-        return true
+    if file == nil then
+        return false
     end
-    return false
+    local content = file:read("*a")
+    file:close()
+    if content == nil or content == "" then
+        print("[FarmShopPhone][History] Save file is empty; starting with empty history.")
+        self.purchaseHistory = {}
+        return false
+    end
+    local ok, data = pcall(function()
+        local json = require "json"
+        return json.decode(content)
+    end)
+    if not ok or type(data) ~= "table" then
+        print("[FarmShopPhone][History] Save file is corrupt; starting with empty history. Error: " .. tostring(data))
+        self.purchaseHistory = {}
+        return false
+    end
+    self.purchaseHistory = data.purchaseHistory or {}
+    return true
 end
 
 --- Очищает историю покупок.
 function FarmShopPhone:clearPurchaseHistory()
+    -- Очистка тоже только в памяти; на диск попадёт при следующем сохранении игры.
     self.purchaseHistory = {}
-    self:savePurchaseHistory()
+    print("[MOD DEBUG] Purchase history cleared in memory")
 end
 
 --- Получает путь к папке сохранения игры для хранения истории.
