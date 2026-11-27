@@ -41,6 +41,7 @@ Store Deliveries использовался только для изучения
         <sourceFile filename="src/FarmShopPhoneOrders.lua"/>
         <sourceFile filename="src/FarmShopPhoneUI.lua"/>
         <sourceFile filename="src/FarmShopPhoneInput.lua"/>
+        <sourceFile filename="src/FarmShopPhoneInputBlocker.lua"/>
     </extraSourceFiles>
 
         <l10n filenamePrefix="translations/lang" defaultLanguage="en" />

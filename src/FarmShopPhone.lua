@@ -413,6 +413,10 @@ function FarmShopPhone:loadMap()
     self:installFinanceHook()
     self:installPurchaseHooks()
     self:discoverStores()
+    -- Диагностический перехват onToggleStore: только логирование, без блокировки.
+    if FarmShopPhoneInputBlocker ~= nil then
+        FarmShopPhoneInputBlocker:install()
+    end
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.IDLE
     print("[FarmShopPhone] Loaded. Press O to open the phone.")
 end
@@ -420,6 +424,10 @@ end
 -------------------------------------------------------------------------------
 
 function FarmShopPhone:deleteMap()
+    -- Снимаем диагностическую обёртку до прочей очистки.
+    if FarmShopPhoneInputBlocker ~= nil then
+        FarmShopPhoneInputBlocker:uninstall()
+    end
     self:deleteUiAssets()
     self.isInitialized = false
     self.phoneOpen = false
