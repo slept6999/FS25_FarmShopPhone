@@ -38,7 +38,7 @@
         <text name="FSP_UI_HISTORY_CLOSE" text="Закрыть" />
         <text name="FSP_UI_HISTORY_EMPTY" text="История пуста" />
         <text name="FSP_UI_HISTORY_STORE" text="Магазин" />
-        <text name="FSP_UI_HISTORY_FULFILLMENT" text="Способ получения" />
+        <text name="FSP_UI_HISTORY_FULFILLMENT" text="Способ" />
         <text name="FSP_UI_HISTORY_AMOUNT" text="Товар" />
         <text name="FSP_UI_HISTORY_DELIVERY" text="Доставка" />
         <text name="FSP_UI_HISTORY_CALL" text="Звонок" />

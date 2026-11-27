@@ -53,7 +53,7 @@ end
 
 --- Устанавливает диагностическую обёртку на g_currentMission.onToggleStore.
 -- Повторная установка не создаёт вторую обёртку.
-function FarmShopPhoneInputBlocker:install()
+function FarmShopPhoneInputBlocker:install(silent)
     if self.installed then
         log("already installed; skipping")
         return false
@@ -61,13 +61,17 @@ function FarmShopPhoneInputBlocker:install()
 
     local mission = g_currentMission
     if mission == nil then
-        log("WARNING: g_currentMission is nil; diagnostic wrapper NOT installed")
+        if not silent then
+            log("WARNING: g_currentMission is nil; diagnostic wrapper NOT installed")
+        end
         return false
     end
 
     local original = mission.onToggleStore
     if original == nil then
-        log("WARNING: g_currentMission.onToggleStore is nil; diagnostic wrapper NOT installed")
+        if not silent then
+            log("WARNING: g_currentMission.onToggleStore is nil; diagnostic wrapper NOT installed")
+        end
         return false
     end
 

@@ -455,23 +455,18 @@ function FarmShopPhone:drawPhone()
         self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_TITLE"),
             hh.colX, hh.titleY, hh.colW, 0.036, 0.021, 0.72, 0.95, 0.29, 1)
 
-        -- Пропорции: Магазин 26% | Способ 7% | Товар 27% | Доставка 13% | Звонок 11% | Итого 16%
-        local cols = {
-            { key = "FSP_UI_HISTORY_STORE",       start = 0.000, span = 0.26, align = "left" },
-            { key = "FSP_UI_HISTORY_FULFILLMENT", start = 0.260, span = 0.07, align = "left" },
-            { key = "FSP_UI_HISTORY_AMOUNT",      start = 0.330, span = 0.27, align = "left" },
-            { key = "FSP_UI_HISTORY_DELIVERY",    start = 0.600, span = 0.13, align = "right" },
-            { key = "FSP_UI_HISTORY_CALL",        start = 0.730, span = 0.11, align = "right" },
-            { key = "FSP_UI_HISTORY_TOTAL",       start = 0.840, span = 0.16, align = "right" }
-        }
-        for _, col in ipairs(cols) do
+        -- Шапка использует ту же сетку, что и строки данных (HISTORY_COLUMNS).
+        local columns = FarmShopPhone.HISTORY_COLUMNS
+        for _, col in ipairs(columns) do
             local x = hh.colX + hh.colW * col.start
             local w = hh.colW * col.span
             local label = FarmShopPhone:getText(col.key)
             if col.align == "left" then
-                self:drawLeftAlignedText(label, x + 0.004, hh.headerY, w - 0.008, hh.headerH, 0.0125, 0.85, 0.95, 0.45, 1)
+                self:drawLeftAlignedText(label, x + col.pad, hh.headerY,
+                    w - col.pad * 2, hh.headerH, col.headerSize, 0.85, 0.95, 0.45, 1)
             else
-                self:drawRightAlignedText(label, x, hh.headerY, w - 0.004, hh.headerH, 0.0125, 0.85, 0.95, 0.45, 1)
+                self:drawRightAlignedText(label, x, hh.headerY,
+                    w - col.pad, hh.headerH, col.headerSize, 0.85, 0.95, 0.45, 1)
             end
         end
 
@@ -515,17 +510,23 @@ function FarmShopPhone:drawPhone()
                             rowH - 0.002, bgR, bgG, bgB, 1)
 
                         -- Магазин
+                        local cStore = columns[1]
+                        local xStore = hh.colX + hh.colW * cStore.start
+                        local wStore = hh.colW * cStore.span
                         self:drawLeftAlignedText(
                             FarmShopPhone:limitUtf8(entry.store or "", 22),
-                            hh.colX + hh.colW * 0.000 + 0.004, entryY,
-                            hh.colW * 0.26 - 0.008, rowH, 0.011, 1, 1, 1, 1)
+                            xStore + cStore.pad, entryY,
+                            wStore - cStore.pad * 2, rowH, 0.011, 1, 1, 1, 1)
                         -- Способ получения
                         local fulfillmentText = entry.fulfillment == "pickup"
                             and FarmShopPhone:getText("FSP_UI_HISTORY_PICKUP")
                             or FarmShopPhone:getText("FSP_UI_HISTORY_DELIVERY_TYPE")
+                        local cFul = columns[2]
+                        local xFul = hh.colX + hh.colW * cFul.start
+                        local wFul = hh.colW * cFul.span
                         self:drawLeftAlignedText(fulfillmentText,
-                            hh.colX + hh.colW * 0.260 + 0.002, entryY,
-                            hh.colW * 0.07 - 0.004, rowH, 0.010, 0.85, 0.9, 0.95, 1)
+                            xFul + cFul.pad, entryY,
+                            wFul - cFul.pad * 2, rowH, 0.010, 0.85, 0.9, 0.95, 1)
                         -- Товар: перенос по словам, 3 строки максимум
                         local itemText = (entry.itemNames ~= nil and entry.itemNames ~= "")
                             and entry.itemNames or "—"
@@ -534,30 +535,33 @@ function FarmShopPhone:drawPhone()
                         local lineH = 0.014
                         local blockH = maxLines * lineH
                         local blockY = entryY + (rowH - blockH) * 0.5
+                        local cItems = columns[3]
+                        local xItems = hh.colX + hh.colW * cItems.start
+                        local wItems = hh.colW * cItems.span
                         for li = 1, maxLines do
                             self:drawLeftAlignedText(itemLines[li],
-                                hh.colX + hh.colW * 0.330 + 0.004,
-                                blockY + (li - 1) * lineH, hh.colW * 0.27 - 0.008,
+                                xItems + cItems.pad,
+                                blockY + (li - 1) * lineH, wItems - cItems.pad * 2,
                                 lineH, 0.0105,
                                 hovered and 0.72 or 0.9, hovered and 0.95 or 0.95,
                                 hovered and 0.29 or 0.9, 1)
                         end
                         -- Доставка / Звонок / Итого
                         local money = {
-                            { start = 0.600, span = 0.13, value = (entry.deliveryFee and entry.deliveryFee > 0)
+                            { col = columns[4], value = (entry.deliveryFee and entry.deliveryFee > 0)
                                 and formatHistoryMoney(entry.deliveryFee) or "" },
-                            { start = 0.730, span = 0.11, value = (entry.callFee and entry.callFee > 0)
+                            { col = columns[5], value = (entry.callFee and entry.callFee > 0)
                                 and formatHistoryMoney(entry.callFee) or "" },
-                            { start = 0.840, span = 0.16, value = formatHistoryMoney(entry.total or 0) }
+                            { col = columns[6], value = formatHistoryMoney(entry.total or 0) }
                         }
                         for mi, cell in ipairs(money) do
-                            local x = hh.colX + hh.colW * cell.start
-                            local w = hh.colW * cell.span
+                            local x = hh.colX + hh.colW * cell.col.start
+                            local w = hh.colW * cell.col.span
                             if mi == 3 then
-                                self:drawRightAlignedText(cell.value, x, entryY, w - 0.004, rowH, 0.012,
+                                self:drawRightAlignedText(cell.value, x, entryY, w - cell.col.pad, rowH, 0.012,
                                     0.95, 0.85, 0.20, 1)
                             else
-                                self:drawRightAlignedText(cell.value, x, entryY, w - 0.004, rowH, 0.011,
+                                self:drawRightAlignedText(cell.value, x, entryY, w - cell.col.pad, rowH, 0.011,
                                     0.9, 0.95, 0.9, 1)
                             end
                         end

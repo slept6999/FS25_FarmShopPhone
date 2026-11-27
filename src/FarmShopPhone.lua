@@ -144,6 +144,19 @@ FarmShopPhone.UI = {
     histGap = 0.045
 }
 
+--- Единая сетка таблицы истории покупок.
+-- Шапка и строки данных используют ТОЛЬКО этот массив: координаты и ширины
+-- не могут разойтись при изменении пропорций колонок.
+-- start/span — доли от histHeader.colW; pad — внутренний отступ ячейки.
+FarmShopPhone.HISTORY_COLUMNS = {
+    { key = "FSP_UI_HISTORY_STORE",       start = 0.000, span = 0.26, align = "left",  pad = 0.004, headerSize = 0.0125 },
+    { key = "FSP_UI_HISTORY_FULFILLMENT", start = 0.260, span = 0.07, align = "left",  pad = 0.002, headerSize = 0.0090 },
+    { key = "FSP_UI_HISTORY_AMOUNT",      start = 0.330, span = 0.27, align = "left",  pad = 0.004, headerSize = 0.0125 },
+    { key = "FSP_UI_HISTORY_DELIVERY",    start = 0.600, span = 0.13, align = "right", pad = 0.004, headerSize = 0.0110 },
+    { key = "FSP_UI_HISTORY_CALL",        start = 0.730, span = 0.11, align = "right", pad = 0.004, headerSize = 0.0110 },
+    { key = "FSP_UI_HISTORY_TOTAL",       start = 0.840, span = 0.16, align = "right", pad = 0.004, headerSize = 0.0110 }
+}
+
 --- Единый расчёт геометрии обеих панелей. Используется и отрисовкой (UI), и хит-тестом (Input),
 --- чтобы клики всегда совпадали с видимыми элементами.
 function FarmShopPhone:getUILayout()

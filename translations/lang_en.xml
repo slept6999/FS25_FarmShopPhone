@@ -38,7 +38,7 @@
         <text name="FSP_UI_HISTORY_CLOSE" text="Close" />
         <text name="FSP_UI_HISTORY_EMPTY" text="History is empty" />
         <text name="FSP_UI_HISTORY_STORE" text="Store" />
-        <text name="FSP_UI_HISTORY_FULFILLMENT" text="Fulfillment" />
+        <text name="FSP_UI_HISTORY_FULFILLMENT" text="Method" />
         <text name="FSP_UI_HISTORY_AMOUNT" text="Goods" />
         <text name="FSP_UI_HISTORY_DELIVERY" text="Delivery" />
         <text name="FSP_UI_HISTORY_CALL" text="Call" />
