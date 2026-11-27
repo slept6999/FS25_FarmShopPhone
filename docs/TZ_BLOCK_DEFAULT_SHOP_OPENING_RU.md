@@ -146,6 +146,17 @@
 `ALLOWED ShopMenu: active_shop_session`; сессия сбрасывается только при переходе
 во внешний экран. Повторного разрешения от клавиши/триггера не требуется.
 
+### 4.5. Первопричина отказа R у стандартного триггера
+
+В логе: `...FarmShopPhoneInputBlocker.lua:84: attempt to call a table value` и повторяющиеся
+`Error: Running LUA method 'triggerCallback'`. `Utils.overwrittenFunction` передаёт
+обёртке `(self, superFunc, ...)` — подтверждено `PlaceableAnimatedObjects.lua:94`
+(`function(_, superFunc)`) и RealisticLivestock. В модуле были аргументы в обратном порядке,
+из-за чего оригинальный `ShopTrigger:triggerCallback` не вызывался и активабл не регистрировался.
+
+Исправлены обе обёртки (`triggerCallback` и `ShopTriggerActivatable:run`), а также сброс
+устаревших одноразовых разрешений при активной сессии магазина. Тесты с реальной сигнатурой: 19/19 PASS.
+
 ---
 
 ## 5. Один игровой прогон
