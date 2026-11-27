@@ -66,12 +66,14 @@ function FarmShopPhone:resetOrderContext()
     self.settleTimer = 0
     self.restoreTimer = 0
     self.evidenceObjects = 0
+    self.evidenceItems = {}
     self.evidenceSpent = 0
     self.pendingLoads = {}
     self.pendingLoadCount = 0
     self.pendingWaitTimer = 0
     self.patchedSpawners = {}
     self.callFeeCharged = false
+    self.callFeeAmount = 0
     self.deliveryFailure = nil
     self.deliveryPartial = false
     self.lastRestoreConflict = false

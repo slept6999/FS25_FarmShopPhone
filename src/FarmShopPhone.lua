@@ -121,6 +121,7 @@ FarmShopPhone.fulfillment = "pickup"
 
 -- Раскладка телефона в нормализованных координатах экрана.
 FarmShopPhone.UI = {
+    -- Базовые размеры панели (телефон)
     x = 0.365, y = 0.08, w = 0.27, h = 0.86,
     pad = 0.014,
     innerX = 0.383, innerW = 0.234,
@@ -131,8 +132,138 @@ FarmShopPhone.UI = {
     listContentW = 0.214, scrollW = 0.0022,
     cardX = 0.389, cardW = 0.107, cardH = 0.05,
     deliveryX = 0.504, fulfillmentY = 0.375,
-    buttonX = 0.41, buttonY = 0.29, buttonW = 0.18, buttonH = 0.06
+    buttonX = 0.41, buttonY = 0.29, buttonW = 0.18, buttonH = 0.06,
+    -- История: отдельное окно вдвое шире левого телефона, с видимым зазором
+    histWidthFactor = 2.0,
+    histGap = 0.045
 }
+
+--- Единый расчёт геометрии обеих панелей. Используется и отрисовкой (UI), и хит-тестом (Input),
+--- чтобы клики всегда совпадали с видимыми элементами.
+function FarmShopPhone:getUILayout()
+    local ui = FarmShopPhone.UI
+    local isHistory = self.activeTab == "history"
+    local baseW = ui.w
+    local histW = baseW * ui.histWidthFactor
+    local gap = ui.histGap
+
+    -- При истории центрируем связку [левый | зазор | правый] по экрану.
+    local baseX
+    if isHistory then
+        baseX = 0.5 - (baseW + gap + histW) * 0.5
+    else
+        baseX = ui.x
+    end
+
+    local function panel(px, pw, customInnerW)
+        local frameX = px - 0.014
+        local frameY = ui.y - 0.012
+        local frameW = pw + 0.028
+        local frameH = ui.h + 0.024
+        local screenX = frameX + frameW * 0.057
+        local screenY = frameY + frameH * 0.058
+        local screenW = frameW * 0.886
+        local screenH = frameH * 0.884
+        local innerW = customInnerW or (pw - 0.036)
+        local innerX = screenX + (pw - innerW) * 0.5
+        local headerY = screenY + screenH - ui.headerH - 0.008
+        local footerY = screenY + 0.008
+        local contentY = footerY + ui.footerH + 0.008
+        return {
+            frameX = frameX, frameY = frameY, frameW = frameW, frameH = frameH,
+            screenX = screenX, screenY = screenY, screenW = screenW, screenH = screenH,
+            innerX = innerX, innerW = innerW,
+            headerY = headerY, headerH = ui.headerH,
+            footerY = footerY, footerH = ui.footerH,
+            contentY = contentY, contentH = headerY - contentY - 0.008
+        }
+    end
+
+    local left = panel(baseX, baseW)
+    local hist = nil
+    if isHistory then
+        hist = panel(baseX + baseW + gap, histW)
+    end
+
+    -- Левый экран: список сверху, затем вплотную переключатель, комиссия, кнопка и иконка истории.
+    local listTop = left.contentY + left.contentH - 0.055
+    local listBottom = listTop - ui.rows * ui.rowH
+    local cardW, cardH, cardGap = ui.cardW, ui.cardH, 0.01
+    local cardY = listBottom - 0.014 - cardH
+    local feeY = cardY - 0.026
+    local buttonW, buttonH = ui.buttonW, ui.buttonH
+    local buttonY = feeY - 0.014 - buttonH
+    local histIconSize = 0.032
+
+    local controls = {
+        listTop = listTop, listBottom = listBottom,
+        cardW = cardW, cardH = cardH, cardGap = cardGap,
+        cardX = left.innerX + (left.innerW - cardW * 2 - cardGap) * 0.5,
+        cardY = cardY,
+        feeY = feeY,
+        buttonW = buttonW, buttonH = buttonH,
+        buttonX = left.innerX + (left.innerW - buttonW) * 0.5,
+        buttonY = buttonY,
+        histIconSize = histIconSize,
+        histIconX = left.innerX + 0.004,
+        -- Часы в нижнем блоке экрана, рядом с футером (не в пустоте под кнопкой).
+        histIconY = left.contentY + 0.012,
+        hint1Y = left.footerY + 0.062,
+        hint2Y = left.footerY + 0.038,
+        hint3Y = left.footerY + 0.014
+    }
+
+    -- Правый экран: отдельная структура — заголовок сверху, список посередине, футер снизу.
+    local histHeader = nil
+    local histList = nil
+    local histFooter = nil
+    if hist ~= nil then
+        -- Верхняя плашка: заголовок + шапка таблицы.
+        local titleH = 0.036
+        local headerH = 0.028
+        local headerGap = 0.006
+        histHeader = {
+            titleY = hist.screenY + hist.screenH - titleH - 0.008,  -- сразу под верхом экрана
+            headerY = hist.screenY + hist.screenH - titleH - headerGap - headerH,  -- под заголовком
+            headerH = headerH,
+            colX = hist.innerX + 0.01,
+            colW = hist.innerW - 0.02
+        }
+
+        -- Нижняя плашка (футер): подсказки + кнопка закрытия.
+        local closeW, closeH = 0.06, 0.032
+        local footerPad = 0.008
+        local footerH = ui.footerH
+        local footerTopY = hist.footerY + footerH  -- верхняя граница футера
+        local centerY = hist.footerY + footerH * 0.5
+        histFooter = {
+            hint1Y = centerY + 0.004,
+            hint2Y = centerY - 0.014,
+            closeW = closeW, closeH = closeH,
+            closeX = hist.innerX + hist.innerW - closeW - 0.008,
+            closeY = centerY - closeH * 0.5
+        }
+
+        -- Область списка: между шапкой таблицы и футером.
+        local listTop = histHeader.headerY - 0.004  -- чуть ниже линии под шапкой
+        local listBottom = footerTopY + 0.004  -- чуть выше футера
+        histList = {
+            topY = listTop,
+            bottomY = listBottom,
+            height = listTop - listBottom,
+            rowH = 0.055,
+            maxRows = 8,
+            rowX = hist.innerX + 0.015,
+            rowW = hist.innerW - 0.03
+        }
+    end
+
+    return {
+        isHistory = isHistory, baseX = baseX, baseW = baseW, histW = histW, gap = gap,
+        left = left, hist = hist, controls = controls,
+        histHeader = histHeader, histList = histList, histFooter = histFooter
+    }
+end
 
 -- Первая видимая строка списка магазинов (прокрутка).
 FarmShopPhone.storeScrollOffset = 1
@@ -263,6 +394,14 @@ function FarmShopPhone:loadMap()
     self.deliveryTotalCharges = 0
     self.deliveryFarmId = nil
     self.storeAvailabilityTimer = 0
+    -- История покупок: создаём таблицу до первого вызова и восстанавливаем из сейва.
+    self.purchaseHistory = {}
+    local okLoad, loaded = pcall(function() return self:loadPurchaseHistory() end)
+    if not okLoad or not loaded then
+        print("[FarmShopPhone][History] No saved history found; starting empty.")
+    else
+        print(string.format("[FarmShopPhone][History] Loaded %d entr(ies).", #self.purchaseHistory))
+    end
     self:loadUiAssets()
     self:installFinanceHook()
     self:installPurchaseHooks()
@@ -326,6 +465,7 @@ function FarmShopPhone:openPhone()
     -- Каждый раз при открытии телефона сбрасываем способ получения на "Самовывоз".
     self.fulfillment = "pickup"
     self.storeScrollOffset = 1
+    self.activeTab = "shops"
 
     -- Новый заказ: отменяем следы предыдущей операции и проверяем актуальность списка.
     if self:isSpawnOverrideActive() then
@@ -379,24 +519,34 @@ function FarmShopPhone:addPurchaseHistoryEntry()
         return
     end
     local year, month, day, hour, minute = self:getCurrentGameTime()
-    local total = (self.evidenceSpent or 0) + (self.deliveryTotalCharges or 0) + (self.callFeeCharged and FarmShopPhone.CALL_FEE or 0)
+    -- Используем зафиксированные суммы (не флаги!), так как буферы обнуляются после истории.
+    local purchaseAmt = self.evidenceSpent or 0
+    local deliveryAmt = self.deliveryTotalCharges or 0
+    local callAmt = self.callFeeAmount or 0
+    local total = purchaseAmt + deliveryAmt + callAmt
+    -- Собираем названия купленных предметов.
+    local items = self.evidenceItems or {}
+    local itemNames = table.concat(items, ", ")
     local entry = {
         store = self.orderStoreName or "",
         fulfillment = self.fulfillment or "pickup",
-        purchaseAmount = self.evidenceSpent or 0,
-        deliveryFee = self.deliveryTotalCharges or 0,
-        callFee = self.callFeeCharged and FarmShopPhone.CALL_FEE or 0,
+        purchaseAmount = purchaseAmt,
+        deliveryFee = deliveryAmt,
+        callFee = callAmt,
         year = year,
         month = month,
         day = day,
         hour = hour,
         minute = minute,
         objectsCount = self.evidenceObjects or 0,
+        itemNames = itemNames,
         total = total,
     }
+    self.purchaseHistory = self.purchaseHistory or {}
     table.insert(self.purchaseHistory, entry)
     self:savePurchaseHistory()
-    print(string.format("[FarmShopPhone][History] Entry added: %s, %s, total=%.2f", tostring(entry.store), tostring(entry.fulfillment), total))
+    print(string.format("[FarmShopPhone][History] Entry added: store=%s fulfillment=%s items=%s item=%.2f delivery=%.2f call=%.2f total=%.2f (entries=%d)",
+        tostring(entry.store), tostring(entry.fulfillment), itemNames, purchaseAmt, deliveryAmt, callAmt, total, #self.purchaseHistory))
 end
 
 --- Возвращает игровое время: год, месяц, день, час, минуту.

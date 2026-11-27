@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <l10n>
     <texts>
         <text name="input_FSP_OPEN_PHONE" text="Open Farm Shop Phone" />
@@ -35,8 +35,10 @@
         <text name="FSP_DELIVERY_FALLBACK" text="Safe alternative delivery location found" />
             <text name="FSP_UI_HISTORY" text="PURCHASE HISTORY" />
         <text name="FSP_UI_HISTORY_TITLE" text="Purchase history" />
+        <text name="FSP_UI_HISTORY_CLOSE" text="Close" />
         <text name="FSP_UI_HISTORY_EMPTY" text="History is empty" />
         <text name="FSP_UI_HISTORY_STORE" text="Store" />
+        <text name="FSP_UI_HISTORY_FULFILLMENT" text="Fulfillment" />
         <text name="FSP_UI_HISTORY_AMOUNT" text="Goods" />
         <text name="FSP_UI_HISTORY_DELIVERY" text="Delivery" />
         <text name="FSP_UI_HISTORY_CALL" text="Call" />

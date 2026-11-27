@@ -219,6 +219,24 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
     for _, object in ipairs(objects) do
         if object ~= nil then
             count = count + 1
+            -- Попытка получить имя/тип купленного объекта для истории.
+            local itemName = nil
+            if object.getName ~= nil then
+                local ok, name = pcall(object.getName, object)
+                if ok and name and name ~= "" then
+                    itemName = name
+                end
+            end
+            if itemName == nil and object.configFileName ~= nil then
+                itemName = object.configFileName
+            end
+            if itemName == nil and object.typeName ~= nil then
+                itemName = object.typeName
+            end
+            if itemName ~= nil then
+                self.evidenceItems = self.evidenceItems or {}
+                table.insert(self.evidenceItems, itemName)
+            end
         end
     end
     if count == 0 then
@@ -230,8 +248,8 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_PENDING)
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_CONFIRMED)
 
-    print(string.format("[FarmShopPhone][Purchase] Purchase confirmed by object creation: %d object(s), order #%d",
-        count, FarmShopPhone.orderToken))
+    print(string.format("[FarmShopPhone][Purchase] Purchase confirmed by object creation: %d object(s), items=%s, order #%d",
+        count, table.concat(self.evidenceItems or {}, ", "), FarmShopPhone.orderToken))
 
     if self.fulfillment == "delivery" then
         FarmShopPhone.pendingDelivery = true
@@ -272,8 +290,8 @@ function FarmShopPhone:finalizeOrderSuccess()
     self.pendingWaitTimer = 0
 
     if self.fulfillment == "delivery" then
-        -- Результат списания платы проверяем явно.
-        local okCall, charged, reason = pcall(FarmShopPhone.chargeDeliveryFee, FarmShopPhone)
+        -- Результат списания платы проверяем явно. chargeDeliveryFee теперь возвращает (ok, status, fee).
+        local okCall, charged, reason, fee = pcall(FarmShopPhone.chargeDeliveryFee, FarmShopPhone)
         if not okCall then
             print("[FarmShopPhone][Delivery] Ошибка Lua при списании платы: " .. tostring(charged))
             self:notifyOrderResult("delivery", "FSP_DELIVERY_FEE_FAILED")
@@ -282,6 +300,8 @@ function FarmShopPhone:finalizeOrderSuccess()
                 tostring(reason) .. "); повторного списания не будет.")
             self:notifyOrderResult("delivery", "FSP_DELIVERY_FEE_FAILED")
         else
+            -- Успешное списание (возможно, deferred). Сохраняем сумму для истории.
+            FarmShopPhone.deliveryTotalCharges = tonumber(fee) or 0
             self:notifyOrderResult("delivery")
         end
         self:setOrderState(FarmShopPhone.ORDER_STATE.DELIVERY_COMPLETED)
@@ -300,6 +320,9 @@ function FarmShopPhone:finalizeOrderSuccess()
     end
     -- Запись в историю покупок (после успешного завершения заказа)
     FarmShopPhone:addPurchaseHistoryEntry()
+    -- Теперь можно обнулить буферы, так как история уже зафиксирована.
+    FarmShopPhone.evidenceSpent = 0
+    FarmShopPhone.deliveryTotalCharges = 0
 end
 
 --- Страховочный таймаут ожидания загрузок: не дождались — не заявляем успешную доставку.
@@ -382,32 +405,6 @@ FarmShopPhone.PURCHASE_STAT_TYPES = {
     purchaseFertilizer = true,
     purchaseSaplings = true
 }
-
---- Добавляет запись о завершённой покупке в историю и сохраняет.
-function FarmShopPhone:addPurchaseHistoryEntry()
-    if not self.orderSettled then
-        return
-    end
-    local year, month, day, hour, minute = self:getCurrentGameTime()
-    local total = (self.evidenceSpent or 0) + (self.deliveryTotalCharges or 0) + (self.callFeeCharged and FarmShopPhone.CALL_FEE or 0)
-    local entry = {
-        store = self.orderStoreName or "",
-        fulfillment = self.fulfillment or "pickup",
-        purchaseAmount = self.evidenceSpent or 0,
-        deliveryFee = self.deliveryTotalCharges or 0,
-        callFee = self.callFeeCharged and FarmShopPhone.CALL_FEE or 0,
-        year = year,
-        month = month,
-        day = day,
-        hour = hour,
-        minute = minute,
-        objectsCount = self.evidenceObjects or 0,
-        total = total,
-    }
-    table.insert(self.purchaseHistory, entry)
-    self:savePurchaseHistory()
-    print(string.format("[FarmShopPhone][History] Entry added: %s, %s, total=%.2f", tostring(entry.store), tostring(entry.fulfillment), total))
-end
 
 function FarmShopPhone:handleFinanceStats(amount, statType)
     if not self.orderActive or self.orderSettled then

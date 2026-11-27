@@ -130,7 +130,7 @@ function FarmShopPhone:chargeDeliveryFee()
     -- Note: if deferred, notification and cleanup will happen in deferred check
     if chargeErr == "deferred" then
         print(string.format("[FarmShopPhone][Delivery] Delivery fee %d pending verification (purchases %.2f)", fee, total))
-        return true, "deferred"
+        return true, "deferred", fee
     end
 
     local text = string.format("%s: -%s", FarmShopPhone:getText("FSP_DELIVERY_FEE"), g_i18n:formatMoney(fee, 0, false, true))
@@ -140,12 +140,11 @@ function FarmShopPhone:chargeDeliveryFee()
 
     print(string.format("[FarmShopPhone][Delivery] Delivery fee charged: %d (purchases %.2f)", fee, total))
 
-    self.evidenceSpent = 0
-    FarmShopPhone.deliveryTotalCharges = 0
+    -- Caller will reset evidenceSpent/deliveryTotalCharges after history entry is recorded.
     FarmShopPhone.deliveryFarmId = nil
     FarmShopPhone.purchaseConfirmed = false
     FarmShopPhone.pendingDelivery = false
-    return true, "charged"
+    return true, "charged", fee
 end
 
 --- Плата за телефонный звонок (открытие магазина через телефон).
@@ -189,7 +188,7 @@ function FarmShopPhone:chargeCallFee()
     -- Note: if deferred, notification and callFeeCharged will be set in deferred check
     if chargeErr == "deferred" then
         print("[FarmShopPhone][Order] Плата за звонок " .. fee .. " pending verification")
-        return true, "deferred"
+        return true, "deferred", fee
     end
 
     self.callFeeCharged = true
@@ -199,7 +198,7 @@ function FarmShopPhone:chargeCallFee()
             string.format("%s: -%s", FarmShopPhone:getText("FSP_CALL_FEE"), g_i18n:formatMoney(fee, 0, false, true)),
             nil, GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
     end
-    return true, "charged"
+    return true, "charged", fee
 end
 
 

@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
+﻿<?xml version='1.0' encoding='utf-8'?>
 <l10n>
     <texts>
         <text name="input_FSP_OPEN_PHONE" text="Открыть «Фермерский телефон»" />
@@ -35,8 +35,10 @@
         <text name="FSP_DELIVERY_FALLBACK" text="Найдено безопасное альтернативное место доставки" />
             <text name="FSP_UI_HISTORY" text="ИСТОРИЯ ПОКУПОК" />
         <text name="FSP_UI_HISTORY_TITLE" text="История покупок" />
+        <text name="FSP_UI_HISTORY_CLOSE" text="Закрыть" />
         <text name="FSP_UI_HISTORY_EMPTY" text="История пуста" />
         <text name="FSP_UI_HISTORY_STORE" text="Магазин" />
+        <text name="FSP_UI_HISTORY_FULFILLMENT" text="Способ получения" />
         <text name="FSP_UI_HISTORY_AMOUNT" text="Товар" />
         <text name="FSP_UI_HISTORY_DELIVERY" text="Доставка" />
         <text name="FSP_UI_HISTORY_CALL" text="Звонок" />

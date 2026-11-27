@@ -68,19 +68,26 @@ end
 -- Каждый элемент: { id, rect = {x,y,w,h}, enabled, action(self) }.
 function FarmShopPhone:getInteractiveElements()
     local ui = FarmShopPhone.UI
+    local layout = self:getUILayout()
+    local main = layout.left
+    local hist = layout.hist
+    local ctl = layout.controls
     local elements = {}
     local hasStore = #self.stores > 0
 
+    -- === ЛЕВЫЙ ЭКРАН: СПИСОК МАГАЗИНОВ ===
     local firstIndex = self.storeScrollOffset
     local lastIndex = math.min(#self.stores, firstIndex + ui.rows - 1)
+    local rowH = ui.rowH
+    local listX = main.innerX + 0.006
+    local listContentW = main.innerW - 0.012
+
     for i = firstIndex, lastIndex do
-        local rowY = ui.listTop - (i - firstIndex + 1) * ui.rowH
-        -- Важно: копия индекса для замыкания, иначе все action могли бы
-        -- захватывать одно и то же значение переменной циклом.
+        local rowY = ctl.listTop - (i - firstIndex + 1) * rowH
         local storeIndex = i
         table.insert(elements, {
             id = "store_" .. storeIndex,
-            rect = {ui.listX, rowY, ui.listContentW, ui.rowH - 0.003},
+            rect = {listX, rowY, listContentW, rowH - 0.003},
             enabled = true,
             action = function(self)
                 self.selectedStore = storeIndex
@@ -89,9 +96,14 @@ function FarmShopPhone:getInteractiveElements()
         })
     end
 
+    -- === ПЕРЕКЛЮЧАТЕЛЬСПОСОБА ПОЛУЧЕНИЯ ===
+    local cardX, cardY = ctl.cardX, ctl.cardY
+    local cardW, cardH = ctl.cardW, ctl.cardH
+    local deliveryX = cardX + cardW + ctl.cardGap
+
     table.insert(elements, {
         id = "pickup",
-        rect = {ui.cardX, ui.fulfillmentY, ui.cardW, ui.cardH},
+        rect = {cardX, cardY, cardW, cardH},
         enabled = hasStore,
         action = function(self)
             self.fulfillment = "pickup"
@@ -101,7 +113,7 @@ function FarmShopPhone:getInteractiveElements()
 
     table.insert(elements, {
         id = "delivery",
-        rect = {ui.deliveryX, ui.fulfillmentY, ui.cardW, ui.cardH},
+        rect = {deliveryX, cardY, cardW, cardH},
         enabled = hasStore,
         action = function(self)
             self.fulfillment = "delivery"
@@ -111,33 +123,64 @@ function FarmShopPhone:getInteractiveElements()
         end
     })
 
+    -- === КНОПКА ВЫЗОВА ===
     table.insert(elements, {
         id = "call",
-        rect = {ui.buttonX, ui.buttonY, ui.buttonW, ui.buttonH},
+        rect = {ctl.buttonX, ctl.buttonY, ctl.buttonW, ctl.buttonH},
         enabled = hasStore,
         action = function(self)
             self:openShop()
         end
     })
 
-    -- Вкладки переключения (если активен таб истории или магазинов)
-    if self.tabShopsRect ~= nil and self.tabHistoryRect ~= nil then
+    -- === ИКОНКА ИСТОРИИ (под кнопкой вызова) ===
+    table.insert(elements, {
+        id = "history_icon",
+        rect = {ctl.histIconX, ctl.histIconY, ctl.histIconSize, ctl.histIconSize},
+        enabled = true,
+        action = function(self)
+            self.activeTab = "history"
+        end
+    })
+
+    -- === ПРАВЫЙ ЭКРАН: ИСТОРИЯ ===
+    if layout.isHistory and hist ~= nil then
+        local hf = layout.histFooter
+
+        -- Красная кнопка «Закрыть»: скрываем правое окно и возвращаем телефон в центр.
         table.insert(elements, {
-            id = "tab_shops",
-            rect = self.tabShopsRect,
+            id = "history_close",
+            rect = {hf.closeX, hf.closeY, hf.closeW, hf.closeH},
             enabled = true,
             action = function(self)
                 self.activeTab = "shops"
+                self.focusIndex = 0
             end
         })
-        table.insert(elements, {
-            id = "tab_history",
-            rect = self.tabHistoryRect,
-            enabled = true,
-            action = function(self)
-                self.activeTab = "history"
+
+        -- Строки истории (наведение для подсветки) — используем layout.histList.
+        local hasHist = (self.purchaseHistory and #self.purchaseHistory > 0)
+        if hasHist and layout.histList ~= nil then
+            local hl = layout.histList
+            local showCount = math.min(hl.maxRows, #self.purchaseHistory)
+            local startIdx = math.max(1, #self.purchaseHistory - showCount + 1)
+            -- Строим сверху вниз, как в UI.
+            local firstRowY = hl.topY - hl.rowH - 0.002
+            for i = startIdx, #self.purchaseHistory do
+                local entryY = firstRowY - (i - startIdx) * hl.rowH
+                -- Клиппинг: только строки внутри области списка.
+                if entryY >= hl.bottomY - 0.002 then
+                    table.insert(elements, {
+                        id = "history_" .. i,
+                        rect = {hist.innerX + 0.005, entryY - 0.002, hist.innerW - 0.01, hl.rowH - 0.002},
+                        enabled = true,
+                        action = function(self)
+                            -- Наведение для подсветки — пустое действие.
+                        end
+                    })
+                end
             end
-        })
+        end
     end
 
     return elements
@@ -242,18 +285,6 @@ function FarmShopPhone:updatePhoneInput()
         phone:closePhone()
     end)
 
-    -- TAB / SHIFT+TAB: перемещение фокуса по интерактивным элементам.
-    self:handleKey(Input.KEY_tab, function(phone)
-        local shift = false
-        if Input.KEY_lshift ~= nil and Input.isKeyPressed(Input.KEY_lshift) then
-            shift = true
-        end
-        if Input.KEY_rshift ~= nil and Input.isKeyPressed(Input.KEY_rshift) then
-            shift = true
-        end
-        phone:stepFocus(shift and -1 or 1)
-    end)
-
     -- ENTER: активирует только элемент в фокусе (без автоматического перескакивания).
     self:handleKey(Input.KEY_return, function(phone)
         if phone.focusIndex == 0 then
@@ -307,21 +338,31 @@ function FarmShopPhone:updatePhoneInput()
         self.focusIndex = 0
     end
 
-    -- Стрелки вверх/вниз: выбор магазина; фокус уходит к способу получения.
+    -- Стрелки вверх/вниз: выбор магазина (обычный режим) / прокрутка истории (режим истории)
     self:handleKey(Input.KEY_up, function(phone)
-        if #phone.stores > 0 then
-            phone.selectedStore = ((phone.selectedStore - 2) % #phone.stores) + 1
-            phone:keepSelectionVisible()
-            phone:setOrderState(FarmShopPhone.ORDER_STATE.SHOP_SELECTED)
-            phone:afterElementAction("store_" .. phone.selectedStore)
+        if phone.activeTab == "history" and phone.purchaseHistory and #phone.purchaseHistory > 0 then
+            -- История: прокрутка вверх (можно добавить scroll offset для истории при необходимости)
+        else
+            -- Обычный режим: выбор магазина
+            if #phone.stores > 0 then
+                phone.selectedStore = ((phone.selectedStore - 2) % #phone.stores) + 1
+                phone:keepSelectionVisible()
+                phone:setOrderState(FarmShopPhone.ORDER_STATE.SHOP_SELECTED)
+                phone:afterElementAction("store_" .. phone.selectedStore)
+            end
         end
     end)
     self:handleKey(Input.KEY_down, function(phone)
-        if #phone.stores > 0 then
-            phone.selectedStore = (phone.selectedStore % #phone.stores) + 1
-            phone:keepSelectionVisible()
-            phone:setOrderState(FarmShopPhone.ORDER_STATE.SHOP_SELECTED)
-            phone:afterElementAction("store_" .. phone.selectedStore)
+        if phone.activeTab == "history" and phone.purchaseHistory and #phone.purchaseHistory > 0 then
+            -- История: прокрутка вниз
+        else
+            -- Обычный режим: выбор магазина
+            if #phone.stores > 0 then
+                phone.selectedStore = (phone.selectedStore % #phone.stores) + 1
+                phone:keepSelectionVisible()
+                phone:setOrderState(FarmShopPhone.ORDER_STATE.SHOP_SELECTED)
+                phone:afterElementAction("store_" .. phone.selectedStore)
+            end
         end
     end)
 
@@ -349,6 +390,30 @@ function FarmShopPhone:updatePhoneInput()
         phone:prepareDeliveryTarget(phone.stores[phone.selectedStore],
             FarmShopPhone.DELIVERY_SAFETY.defaultSize)
         phone:afterElementAction("delivery")
+    end)
+
+    -- TAB: в истории — возврат к магазинам, иначе — навигация по фокусу
+    self:handleKey(Input.KEY_tab, function(phone)
+        if phone.activeTab == "history" then
+            phone.activeTab = "shops"
+            phone.focusIndex = 0
+        else
+            local shift = false
+            if Input.KEY_lshift ~= nil and Input.isKeyPressed(Input.KEY_lshift) then
+                shift = true
+            end
+            if Input.KEY_rshift ~= nil and Input.isKeyPressed(Input.KEY_rshift) then
+                shift = true
+            end
+            phone:stepFocus(shift and -1 or 1)
+        end
+    end)
+
+    -- X: очистить историю покупок (только когда открыта история).
+    self:handleKey(Input.KEY_x, function(phone)
+        if phone.activeTab == "history" then
+            phone:clearPurchaseHistory()
+        end
     end)
 end
 

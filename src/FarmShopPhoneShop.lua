@@ -130,6 +130,7 @@ function FarmShopPhone:openShop()
     self.pendingWaitTimer = 0
     self.patchedSpawners = {}
     self.callFeeCharged = false
+    self.callFeeAmount = 0
     self.deliveryFailure = nil
     self.deliveryPartial = false
     self.lastRestoreConflict = false
@@ -223,9 +224,12 @@ function FarmShopPhone:openShop()
         store.placeable ~= nil and "yes" or "no", moved, tostring(moved > 1.0)))
 
     -- Телефонный звонок состоялся: точка открыта успешно — только теперь списываем плату.
-    local feeOk, feeCharged, feeReason = pcall(FarmShopPhone.chargeCallFee, FarmShopPhone)
+    local feeOk, feeCharged, feeReason, callFee = pcall(FarmShopPhone.chargeCallFee, FarmShopPhone)
     if not feeOk or feeCharged == false then
         print("[FarmShopPhone][Order] Плата за звонок не списана: " .. tostring(feeOk and feeReason or feeCharged))
+    else
+        -- chargeCallFee возвращает (true, status, fee). Сохраняем сумму для истории.
+        FarmShopPhone.callFeeAmount = tonumber(callFee) or FarmShopPhone.CALL_FEE
     end
 
     self.catalogOpenedByUs = true
