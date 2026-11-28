@@ -258,7 +258,7 @@ function FarmShopPhone:getUILayout()
         }
 
         -- Нижняя плашка (футер): подсказки + кнопка закрытия.
-        local closeW, closeH = 0.06, 0.032
+        local closeW, closeH = 0.06, 0.044
         local footerPad = 0.008
         local footerH = ui.footerH
         local footerTopY = hist.footerY + footerH  -- верхняя граница футера

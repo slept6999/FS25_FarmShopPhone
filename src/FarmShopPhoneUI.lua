@@ -633,10 +633,10 @@ function FarmShopPhone:drawPhone()
 
         -- Обе кнопки рисуются одним и тем же профилем: сплошной заливкой
         -- со скруглёнными углами, без текстур и иконок.
+        -- Одна монолитная заливка: две перекрывающиеся полосы давали
+        -- рваную нижнюю кромку из-за субпиксельного округления.
         local function drawButton(x, y, w, h, color)
-            local r = math.min(w, h) * 0.18
-            drawFilledRect(x + r, y, w - r * 2, h, color[1], color[2], color[3], color[4])
-            drawFilledRect(x, y + r, w, h - r * 2, color[1], color[2], color[3], color[4])
+            drawFilledRect(x, y, w, h, color[1], color[2], color[3], color[4])
         end
 
         local xHovered = self.hoverId == "history_close"
@@ -644,7 +644,7 @@ function FarmShopPhone:drawPhone()
         local closeColor = xPressed and redPressed or (xHovered and redHover or red)
         drawButton(hf.closeX, hf.closeY, hf.closeW, hf.closeH, closeColor)
         self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLOSE"),
-            hf.closeX, hf.closeY, hf.closeW, hf.closeH, 0.014, 1, 1, 1, 1)
+            hf.closeX, hf.closeY, hf.closeW, hf.closeH, 0.012, 1, 1, 1, 1)
 
         local cHovered = self.hoverId == "history_clear"
         local cPressed = self.pressedId == "history_clear"
@@ -656,12 +656,13 @@ function FarmShopPhone:drawPhone()
         local hintActive = (self.historyClearHintUntil or 0) > now
         if holdMs > 0 or hintActive then
             self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_HOLDING"),
-                hf.clearX, hf.clearY, hf.clearW, hf.clearH, 0.0105, 1, 1, 1, 1)
+                hf.clearX, hf.clearY, hf.clearW, hf.clearH, 0.0095, 1, 1, 1, 1)
         else
+            -- Верхняя и нижняя половины кнопки равны: отступы сверху и снизу симметричны.
             self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_LABEL"),
-                hf.clearX, hf.clearY + hf.clearH * 0.5, hf.clearW, hf.clearH * 0.5, 0.0105, 1, 1, 1, 1)
+                hf.clearX, hf.clearY + hf.clearH * 0.5, hf.clearW, hf.clearH * 0.5, 0.0092, 1, 1, 1, 1)
             self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_LABEL_2"),
-                hf.clearX, hf.clearY, hf.clearW, hf.clearH * 0.5, 0.0105, 1, 1, 1, 1)
+                hf.clearX, hf.clearY, hf.clearW, hf.clearH * 0.5, 0.0092, 1, 1, 1, 1)
         end
 
         if hintActive then

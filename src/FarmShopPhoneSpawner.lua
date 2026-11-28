@@ -237,34 +237,16 @@ function FarmShopPhone:applyPalletSpawnPlaces(placeable, target)
         })
     end
 
-    -- Распределяем паллеты по доступным местам спавна в одну линию вдоль
-    -- перпендикуляра к направлению доставки, чтобы объекты не накладывались
-    -- друг на друга (ТЗ §6, замечание о нескольких паллетах в одной точке).
-    local maxPallets = math.min(#places, 10)  -- макс 10 паллет за раз
-    local perpX = target.dirPerpX or 0
-    local perpZ = target.dirPerpZ or 1
+    -- ВАЖНО: все точки спавна должны быть в ОДНОМ месте. Базовая логика
+    -- PalletSpawner:getOrSpawnPallet ищет уже существующую паллету в этих
+    -- точках и догружает её. Если разнести точки в линию, каждая покупка
+    -- создаёт новую паллету — поэтому получалось 4 паллеты вместо одной.
+    local px, py, pz = target[1], target[2], target[3]
+    py = deliveryTerrainHeight(px, pz) or py
 
     self.palletAppliedSnapshot = {}
-    for i = 1, maxPallets do
+    for i = 1, #places do
         local place = places[i]
-
-        -- Реальные габариты паллеты, если они известны специализации станции.
-        local palletWidth, palletLength = 2.5, 3.0
-        if spec and spec.palletSpawner and spec.palletSpawner.pallets and spec.palletSpawner.pallets[i] then
-            local pallet = spec.palletSpawner.pallets[i]
-            if pallet.size then
-                palletWidth = pallet.size.width or pallet.size.x or palletWidth
-                palletLength = pallet.size.length or pallet.size.z or palletLength
-            end
-        end
-
-        -- Смещение от центральной точки: паллеты стоят рядом, а не в одной точке.
-        local spacing = palletWidth + 1.0
-        local offset = (i - (maxPallets + 1) * 0.5) * spacing
-        local px = target[1] + perpX * offset
-        local pz = target[3] + perpZ * offset
-        local py = deliveryTerrainHeight(px, pz) or target[2]
-
         place.startX, place.startY, place.startZ = px, py, pz
         if target.rotX ~= nil then
             place.rotX, place.rotY, place.rotZ = target.rotX, target.rotY, target.rotZ
