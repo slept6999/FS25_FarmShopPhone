@@ -593,36 +593,16 @@ function FarmShopPhone:drawPhone()
             FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
         setTextColor(1, 1, 1, 1)
 
-        local function drawCircleButton(x, y, size, r, g, b, a)
-            local strips = 10
-            local half = size * 0.5
-            local rowH = size / strips
-            for i = 1, strips do
-                local dy = ((i - 1) / strips - 0.5) * size
-                local halfW = math.sqrt(math.max(0, half * half - (dy + rowH * 0.5) ^ 2))
-                drawFilledRect(x + half - halfW, y + half + dy, halfW * 2, rowH, r, g, b, a)
-            end
-        end
-
-        local red = FarmShopPhone.HISTORY_BUTTON_RED
-        local redHover = FarmShopPhone.HISTORY_BUTTON_RED_HOVER
-        local redPressed = FarmShopPhone.HISTORY_BUTTON_RED_PRESSED
-
-        local xHovered = self.hoverId == "history_close"
-        local xPressed = self.pressedId == "history_close"
-        local closeColor = xPressed and redPressed or (xHovered and redHover or red)
-        drawFilledRect(hf.closeX, hf.closeY, hf.closeW, hf.closeH,
-            closeColor[1], closeColor[2], closeColor[3], closeColor[4])
-        self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLOSE"),
-            hf.closeX, hf.closeY + 0.002, hf.closeW, hf.closeH - 0.004, 0.014, 1, 1, 1, 1)
-
-        local cHovered = self.hoverId == "history_clear"
-        local cPressed = self.pressedId == "history_clear"
-        local clearColor = cPressed and redPressed or (cHovered and redHover or red)
-        drawCircleButton(hf.clearX, hf.clearY, hf.clearSize,
+        -- Сплошной фон без текстуры и без полос: каждая полоса давала артефакт.
+        drawFilledRect(hf.clearX, hf.clearY, hf.clearSize, hf.clearSize,
             clearColor[1], clearColor[2], clearColor[3], clearColor[4])
-        self:drawCenteredText("✕", hf.clearX, hf.clearY, hf.clearSize, hf.clearSize,
-            0.016, 1, 1, 1, 1)
+        -- Крестик рисуем двумя белыми полосами — не зависит от наличия глифа.
+        local bar = hf.clearSize * 0.14
+        local inset = (hf.clearSize - bar) * 0.5
+        drawFilledRect(hf.clearX + inset, hf.clearY + inset,
+            bar, hf.clearSize - inset * 2, 1, 1, 1, 1)
+        drawFilledRect(hf.clearX + inset, hf.clearY + inset,
+            hf.clearSize - inset * 2, bar, 1, 1, 1, 1)
 
         local labelX = hf.clearX - 0.008 - hf.clearLabelW
         self:drawRightAlignedText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_LABEL"),

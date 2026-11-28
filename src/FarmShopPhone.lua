@@ -60,7 +60,7 @@ FarmShopPhone.orderToken = 0
 -- Конфигурация поведения.
 -- Окно подтверждения очистки истории покупок (мс игрового времени).
 FarmShopPhone.HISTORY_CLEAR_CONFIRM_MS = 3000
-FarmShopPhone.HISTORY_CLEAR_HOLD_MS = 1800
+FarmShopPhone.HISTORY_CLEAR_HOLD_MS = 1500
 FarmShopPhone.HISTORY_CLEAR_HINT_MS = 3000
 -- Один и тот же красный для обеих кнопок футера истории.
 FarmShopPhone.HISTORY_BUTTON_RED = { 0.86, 0.16, 0.13, 1 }

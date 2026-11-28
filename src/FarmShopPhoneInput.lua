@@ -334,7 +334,7 @@ function FarmShopPhone:updatePhoneInput(dt)
             hf.clearX, hf.clearY, hf.clearSize, hf.clearSize)
         if mousePressed and overClear then
             if not self.historyHoldDone then
-                self.historyHoldMs = (self.historyHoldMs or 0) + (tonumber(dt) or 0) * 1000
+                self.historyHoldMs = (self.historyHoldMs or 0) + (tonumber(dt) or 0)
                 if self.historyHoldMs >= FarmShopPhone.HISTORY_CLEAR_HOLD_MS then
                     self.historyHoldDone = true
                     self.historyHoldMs = 0

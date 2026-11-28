@@ -21,7 +21,7 @@
 <li>Проверка места доставки: рельеф, уклон, вода, коллизии, отступ от игрока/машины.</li>
 <li>Факт покупки подтверждается реальным созданием объекта; заказ завершается успехом только после завершения всех его загрузок.</li>
 <li><b>История покупок</b>: все заказы по месяцам с товарами и суммами. Список можно листать, нажатие на месяц скрывает и снова показывает его записи.</li>
-<li>Чтобы стереть историю, нажмите и удерживайте красный крестик справа внизу около двух секунд. Короткое нажатие только показывает подсказку и ничего не удаляет.</li>
+<li>Чтобы стереть историю, нажмите и удерживайте красный крестик справа внизу около полутора секунд. Короткое нажатие только показывает подсказку и ничего не удаляет.</li>
 <li>Записи сохраняются вместе с игрой. Если выйти без сохранения, покупок, которых в сохранении нет, в истории не появится.</li>
 <li>Общий магазин открывается только по телефону или рядом с его входом. Нажатие вдали от магазина больше не открывает каталог.</li>
 <li>Магазины техники и паллет работают как раньше: подошли — нажали действие.</li>
@@ -67,7 +67,7 @@ The mod adds a phone to Farming Simulator 25 for shopping at the map's existing 
 <li>Delivery spot validation: terrain, slope, water, collisions, clearance from the player/vehicle.</li>
 <li>Purchase is confirmed by actual object creation; an order completes successfully only after all of its loads finish.</li>
 <li><b>Purchase history</b>: all orders grouped by month with goods and totals. You can scroll the list, and clicking a month hides or shows its entries.</li>
-<li>To clear history, press and hold the red cross at the bottom right for about two seconds. A short click only shows a hint and deletes nothing.</li>
+<li>To clear history, press and hold the red cross at the bottom right for about one and a half seconds. A short click only shows a hint and deletes nothing.</li>
 <li>Entries are saved with your game. If you quit without saving, purchases that are not in the save will not show up.</li>
 <li>The main shop opens only through the phone or when you stand next to it. Pressing the action key far away no longer opens the catalog.</li>
 <li>Vehicle and pallet shops work as before: walk up and use the action key.</li>
