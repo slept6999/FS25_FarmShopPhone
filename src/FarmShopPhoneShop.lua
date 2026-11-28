@@ -238,6 +238,8 @@ function FarmShopPhone:openShop()
     else
         -- chargeCallFee возвращает (true, status, fee). Сохраняем сумму для истории.
         FarmShopPhone.callFeeAmount = tonumber(callFee) or FarmShopPhone.CALL_FEE
+        -- Базис для резервного расчёта цены: звонок уже списан, доставка ещё нет.
+        FarmShopPhone.orderBalanceBefore = FarmShopPhone:getCurrentFarmBalance()
     end
 
     self.catalogOpenedByUs = true

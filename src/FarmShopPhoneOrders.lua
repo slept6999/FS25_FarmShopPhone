@@ -289,6 +289,20 @@ function FarmShopPhone:finalizeOrderSuccess()
     self.settleTimer = 0
     self.pendingWaitTimer = 0
 
+    -- Резерв: события changeFinanceStats приходят не для всех магазинов.
+    -- Звонок уже списан, доставка ещё нет — дельта баланса это цена товара.
+    if (self.evidenceSpent or 0) <= 0 and self.orderBalanceBefore ~= nil then
+        local after = self:getCurrentFarmBalance()
+        if after ~= nil then
+            local spent = self.orderBalanceBefore - after
+            if spent > 0 then
+                self.evidenceSpent = spent
+                print(string.format("[FarmShopPhone][Purchase] Price from balance delta: %.2f", spent))
+            end
+        end
+    end
+    self.orderBalanceBefore = nil
+
     if self.fulfillment == "delivery" then
         -- Результат списания платы проверяем явно. chargeDeliveryFee теперь возвращает (ok, status, fee).
         local okCall, charged, reason, fee = pcall(FarmShopPhone.chargeDeliveryFee, FarmShopPhone)
@@ -517,6 +531,7 @@ function FarmShopPhone:update(dt)
                 if g_currentMission.hud ~= nil then
                     if pendingCharge.kind == "call" and not FarmShopPhone.callFeeCharged then
                         FarmShopPhone.callFeeCharged = true
+                        FarmShopPhone.orderBalanceBefore = FarmShopPhone:getCurrentFarmBalance()
                         g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
                             string.format("%s: -%s", FarmShopPhone:getText("FSP_CALL_FEE"), g_i18n:formatMoney(fee, 0, false, true)),
                             nil, GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)

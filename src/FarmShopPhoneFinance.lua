@@ -2,6 +2,27 @@
 -- Модуль использует общий объект FarmShopPhone, не создаёт своё состояние.
 -- Загружается после src/FarmShopPhone.lua (там определены константы и состояние).
 
+--- Возвращает текущий баланс фермы игрока (или nil, если недоступен).
+function FarmShopPhone:getCurrentFarmBalance()
+    local mission = g_currentMission
+    if mission == nil or mission.getFarmId == nil then
+        return nil
+    end
+    local farmId = mission:getFarmId()
+    if farmId == nil or g_farmManager == nil or g_farmManager.getFarmById == nil then
+        return nil
+    end
+    local farm = g_farmManager:getFarmById(farmId)
+    if farm == nil or farm.getBalance == nil then
+        return nil
+    end
+    local ok, balance = pcall(farm.getBalance, farm)
+    if not ok then
+        return nil
+    end
+    return tonumber(balance)
+end
+
 --- Рассчитывает комиссию за доставку от суммы покупок.
 function FarmShopPhone:computeDeliveryFee(total)
     local fee = math.floor((total or 0) * FarmShopPhone.deliveryRate + 0.5)

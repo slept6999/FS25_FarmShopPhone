@@ -593,6 +593,25 @@ function FarmShopPhone:drawPhone()
             FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
         setTextColor(1, 1, 1, 1)
 
+        -- Единая палитра для обеих кнопок. Резервные значения — на случай,
+        -- если константы мода не загрузились.
+        local red = FarmShopPhone.HISTORY_BUTTON_RED or { 0.86, 0.16, 0.13, 1 }
+        local redHover = FarmShopPhone.HISTORY_BUTTON_RED_HOVER or { 0.98, 0.22, 0.18, 1 }
+        local redPressed = FarmShopPhone.HISTORY_BUTTON_RED_PRESSED or { 0.98, 0.22, 0.18, 1 }
+
+        -- Кнопка «Закрыть» строго по центру футера.
+        local xHovered = self.hoverId == "history_close"
+        local xPressed = self.pressedId == "history_close"
+        local closeColor = xPressed and redPressed or (xHovered and redHover or red)
+        drawFilledRect(hf.closeX, hf.closeY, hf.closeW, hf.closeH,
+            closeColor[1], closeColor[2], closeColor[3], closeColor[4])
+        self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLOSE"),
+            hf.closeX, hf.closeY + 0.002, hf.closeW, hf.closeH - 0.004, 0.014, 1, 1, 1, 1)
+
+        local cHovered = self.hoverId == "history_clear"
+        local cPressed = self.pressedId == "history_clear"
+        local clearColor = cPressed and redPressed or (cHovered and redHover or red)
+
         -- Сплошной фон без текстуры и без полос: каждая полоса давала артефакт.
         drawFilledRect(hf.clearX, hf.clearY, hf.clearSize, hf.clearSize,
             clearColor[1], clearColor[2], clearColor[3], clearColor[4])
