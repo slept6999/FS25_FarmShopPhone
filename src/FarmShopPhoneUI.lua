@@ -599,47 +599,49 @@ function FarmShopPhone:drawPhone()
         local redHover = FarmShopPhone.HISTORY_BUTTON_RED_HOVER or { 0.98, 0.22, 0.18, 1 }
         local redPressed = FarmShopPhone.HISTORY_BUTTON_RED_PRESSED or { 0.98, 0.22, 0.18, 1 }
 
-        -- Кнопка «Закрыть» строго по центру футера.
+        -- Обе кнопки рисуются одним и тем же профилем: сплошной заливкой
+        -- со скруглёнными углами, без текстур и иконок.
+        local function drawButton(x, y, w, h, color)
+            local r = math.min(w, h) * 0.18
+            drawFilledRect(x + r, y, w - r * 2, h, color[1], color[2], color[3], color[4])
+            drawFilledRect(x, y + r, w, h - r * 2, color[1], color[2], color[3], color[4])
+        end
+
         local xHovered = self.hoverId == "history_close"
         local xPressed = self.pressedId == "history_close"
         local closeColor = xPressed and redPressed or (xHovered and redHover or red)
-        drawFilledRect(hf.closeX, hf.closeY, hf.closeW, hf.closeH,
-            closeColor[1], closeColor[2], closeColor[3], closeColor[4])
+        drawButton(hf.closeX, hf.closeY, hf.closeW, hf.closeH, closeColor)
         self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLOSE"),
-            hf.closeX, hf.closeY + 0.002, hf.closeW, hf.closeH - 0.004, 0.014, 1, 1, 1, 1)
+            hf.closeX, hf.closeY, hf.closeW, hf.closeH, 0.014, 1, 1, 1, 1)
 
         local cHovered = self.hoverId == "history_clear"
         local cPressed = self.pressedId == "history_clear"
         local clearColor = cPressed and redPressed or (cHovered and redHover or red)
-
-        -- Сплошной фон без текстуры и без полос: каждая полоса давала артефакт.
-        drawFilledRect(hf.clearX, hf.clearY, hf.clearSize, hf.clearSize,
-            clearColor[1], clearColor[2], clearColor[3], clearColor[4])
-        -- Крестик рисуем двумя белыми полосами — не зависит от наличия глифа.
-        local bar = hf.clearSize * 0.14
-        local inset = (hf.clearSize - bar) * 0.5
-        drawFilledRect(hf.clearX + inset, hf.clearY + inset,
-            bar, hf.clearSize - inset * 2, 1, 1, 1, 1)
-        drawFilledRect(hf.clearX + inset, hf.clearY + inset,
-            hf.clearSize - inset * 2, bar, 1, 1, 1, 1)
-
-        local labelX = hf.clearX - 0.008 - hf.clearLabelW
-        self:drawRightAlignedText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_LABEL"),
-            labelX, hf.clearY, hf.clearLabelW, hf.clearSize, 0.0105, 0.9, 0.9, 0.9, 1)
+        drawButton(hf.clearX, hf.clearY, hf.clearW, hf.clearH, clearColor)
 
         local now = g_currentMission ~= nil and g_currentMission.time or 0
         local holdMs = self.historyHoldMs or 0
-        if holdMs > 0 or (self.historyClearHintUntil or 0) > now then
-            local key = holdMs > 0 and "FSP_UI_HISTORY_CLEAR_HOLDING"
-                or "FSP_UI_HISTORY_CLEAR_HOLD"
+        local hintActive = (self.historyClearHintUntil or 0) > now
+        if holdMs > 0 or hintActive then
+            self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_HOLDING"),
+                hf.clearX, hf.clearY, hf.clearW, hf.clearH, 0.0105, 1, 1, 1, 1)
+        else
+            self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_LABEL"),
+                hf.clearX, hf.clearY + hf.clearH * 0.5, hf.clearW, hf.clearH * 0.5, 0.0105, 1, 1, 1, 1)
+            self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_LABEL_2"),
+                hf.clearX, hf.clearY, hf.clearW, hf.clearH * 0.5, 0.0105, 1, 1, 1, 1)
+        end
+
+        if hintActive then
             setTextColor(0.95, 0.85, 0.29, 1)
-            renderText(labelX, hf.clearY + hf.clearSize + 0.006, 0.0105,
-                FarmShopPhone:getText(key))
+            self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_HOLD"),
+                hf.clearX - 0.16, hf.clearY + hf.clearH + 0.006,
+                hf.clearW + 0.32, 0.02, 0.0105, 0.95, 0.85, 0.29, 1)
             setTextColor(1, 1, 1, 1)
         end
         if holdMs > 0 then
             local progress = math.min(1, holdMs / FarmShopPhone.HISTORY_CLEAR_HOLD_MS)
-            drawFilledRect(hf.clearX, hf.clearY - 0.006, hf.clearSize * progress, 0.003,
+            drawFilledRect(hf.clearX, hf.clearY - 0.006, hf.clearW * progress, 0.003,
                 0.72, 0.95, 0.29, 1)
         end
     end

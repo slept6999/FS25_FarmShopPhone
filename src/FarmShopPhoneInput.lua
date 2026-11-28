@@ -162,7 +162,7 @@ function FarmShopPhone:getInteractiveElements()
         -- поэтому короткий клик ничего не удаляет.
         table.insert(elements, {
             id = "history_clear",
-            rect = {hf.clearX, hf.clearY, hf.clearSize, hf.clearSize},
+            rect = {hf.clearX, hf.clearY, hf.clearW, hf.clearH},
             enabled = true,
             action = function(self) end
         })
@@ -331,7 +331,7 @@ function FarmShopPhone:updatePhoneInput(dt)
     local hf = layout ~= nil and layout.histFooter or nil
     if hf ~= nil and mouseX ~= nil and mouseY ~= nil then
         local overClear = FarmShopPhone:inRect(mouseX, mouseY,
-            hf.clearX, hf.clearY, hf.clearSize, hf.clearSize)
+            hf.clearX, hf.clearY, hf.clearW, hf.clearH)
         if mousePressed and overClear then
             if not self.historyHoldDone then
                 self.historyHoldMs = (self.historyHoldMs or 0) + (tonumber(dt) or 0)

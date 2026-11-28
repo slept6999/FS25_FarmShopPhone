@@ -257,7 +257,6 @@ function FarmShopPhone:getUILayout()
 
         -- Нижняя плашка (футер): подсказки + кнопка закрытия.
         local closeW, closeH = 0.06, 0.032
-        local clearSize = 0.032
         local footerPad = 0.008
         local footerH = ui.footerH
         local footerTopY = hist.footerY + footerH  -- верхняя граница футера
@@ -268,10 +267,9 @@ function FarmShopPhone:getUILayout()
             closeW = closeW, closeH = closeH,
             closeX = hist.innerX + (hist.innerW - closeW) * 0.5,
             closeY = centerY - closeH * 0.5,
-            clearSize = clearSize,
-            clearX = hist.innerX + hist.innerW - clearSize - 0.008,
-            clearY = centerY - clearSize * 0.5,
-            clearLabelW = 0.16
+            clearW = closeW, clearH = closeH,
+            clearX = hist.innerX + hist.innerW - closeW - 0.008,
+            clearY = centerY - closeH * 0.5
         }
 
         -- Область списка: между шапкой таблицы и футером.
