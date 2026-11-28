@@ -60,6 +60,12 @@ FarmShopPhone.orderToken = 0
 -- Конфигурация поведения.
 -- Окно подтверждения очистки истории покупок (мс игрового времени).
 FarmShopPhone.HISTORY_CLEAR_CONFIRM_MS = 3000
+FarmShopPhone.HISTORY_CLEAR_HOLD_MS = 1800
+FarmShopPhone.HISTORY_CLEAR_HINT_MS = 3000
+-- Один и тот же красный для обеих кнопок футера истории.
+FarmShopPhone.HISTORY_BUTTON_RED = { 0.86, 0.16, 0.13, 1 }
+FarmShopPhone.HISTORY_BUTTON_RED_HOVER = { 0.98, 0.22, 0.18, 1 }
+FarmShopPhone.HISTORY_BUTTON_RED_PRESSED = { 0.98, 0.22, 0.18, 1 }
 
 FarmShopPhone.SETTLE_TIMEOUT_MS = 4000     -- окно ожидания реального создания объекта после закрытия каталога
 FarmShopPhone.RESTORE_DEBOUNCE_MS = 2000   -- пауза после последнего созданного объекта перед возвратом мест спавна
@@ -251,6 +257,7 @@ function FarmShopPhone:getUILayout()
 
         -- Нижняя плашка (футер): подсказки + кнопка закрытия.
         local closeW, closeH = 0.06, 0.032
+        local clearSize = 0.032
         local footerPad = 0.008
         local footerH = ui.footerH
         local footerTopY = hist.footerY + footerH  -- верхняя граница футера
@@ -259,8 +266,12 @@ function FarmShopPhone:getUILayout()
             hint1Y = centerY + 0.004,
             hint2Y = centerY - 0.014,
             closeW = closeW, closeH = closeH,
-            closeX = hist.innerX + hist.innerW - closeW - 0.008,
-            closeY = centerY - closeH * 0.5
+            closeX = hist.innerX + (hist.innerW - closeW) * 0.5,
+            closeY = centerY - closeH * 0.5,
+            clearSize = clearSize,
+            clearX = hist.innerX + hist.innerW - clearSize - 0.008,
+            clearY = centerY - clearSize * 0.5,
+            clearLabelW = 0.16
         }
 
         -- Область списка: между шапкой таблицы и футером.

@@ -478,7 +478,7 @@ function FarmShopPhone:update(dt)
     end
 
     if self.phoneOpen then
-        self:updatePhoneInput()
+        self:updatePhoneInput(dt)
     end
 
     -- Ожидание завершения заказа: доказательство — реальное создание объекта,

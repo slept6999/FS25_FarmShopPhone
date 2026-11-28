@@ -36,6 +36,9 @@
         <text name="FSP_UI_HISTORY" text="ИСТОРИЯ ПОКУПОК" />
         <text name="FSP_UI_HISTORY_TITLE" text="История покупок" />
         <text name="FSP_UI_HISTORY_CLOSE" text="Закрыть" />
+        <text name="FSP_UI_HISTORY_CLEAR_HOLD" text="Для очистки нажмите и удерживайте" />
+        <text name="FSP_UI_HISTORY_CLEAR_HOLDING" text="Удерживайте..." />
+        <text name="FSP_UI_HISTORY_CLEAR_LABEL" text="Очистить историю" />
         <text name="FSP_UI_HISTORY_EMPTY" text="История пуста" />
         <text name="FSP_UI_HISTORY_STORE" text="Магазин" />
         <text name="FSP_UI_HISTORY_FULFILLMENT" text="Способ" />
@@ -61,6 +64,6 @@
         <text name="FSP_UI_MONTH_12" text="Декабрь" />
         <text name="FSP_UI_YEAR_SHORT" text="Год" />
         <text name="FSP_UI_HINT_HISTORY_1" text="↑ ↓ — прокрутка · TAB — назад" />
-        <text name="FSP_UI_HINT_HISTORY_2" text="X — очистить историю · ESC — закрыть" />
+        <text name="FSP_UI_HINT_HISTORY_2" text="ESC — закрыть" />
     </texts>
 </l10n>

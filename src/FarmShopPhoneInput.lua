@@ -158,6 +158,15 @@ function FarmShopPhone:getInteractiveElements()
             end
         })
 
+        -- Круглая кнопка очистки: действие выполняется удержанием в updatePhoneInput,
+        -- поэтому короткий клик ничего не удаляет.
+        table.insert(elements, {
+            id = "history_clear",
+            rect = {hf.clearX, hf.clearY, hf.clearSize, hf.clearSize},
+            enabled = true,
+            action = function(self) end
+        })
+
         -- Строки истории и плашки месяцев — те же координаты, что в UI.
         local hasHist = (self.purchaseHistory and #self.purchaseHistory > 0)
         if hasHist and layout.histList ~= nil then
@@ -268,7 +277,7 @@ local function elementAt(elements, x, y)
     return nil, nil
 end
 
-function FarmShopPhone:updatePhoneInput()
+function FarmShopPhone:updatePhoneInput(dt)
     if not self.phoneOpen or g_gui == nil then
         return
     end
@@ -316,6 +325,35 @@ function FarmShopPhone:updatePhoneInput()
     local mousePressed = Input.isMouseButtonPressed(Input.MOUSE_BUTTON_LEFT)
     local mouseWasPressed = self.keyStates["MOUSE_LEFT"]
     self.keyStates["MOUSE_LEFT"] = mousePressed
+
+    -- Очистка удержанием: короткий клик только показывает предупреждение.
+    local layout = FarmShopPhone:getUILayout()
+    local hf = layout ~= nil and layout.histFooter or nil
+    if hf ~= nil and mouseX ~= nil and mouseY ~= nil then
+        local overClear = FarmShopPhone:inRect(mouseX, mouseY,
+            hf.clearX, hf.clearY, hf.clearSize, hf.clearSize)
+        if mousePressed and overClear then
+            if not self.historyHoldDone then
+                self.historyHoldMs = (self.historyHoldMs or 0) + (tonumber(dt) or 0) * 1000
+                if self.historyHoldMs >= FarmShopPhone.HISTORY_CLEAR_HOLD_MS then
+                    self.historyHoldDone = true
+                    self.historyHoldMs = 0
+                    self.historyClearHintUntil = nil
+                    self:clearPurchaseHistory()
+                end
+            end
+        elseif not mousePressed then
+            if (self.historyHoldMs or 0) > 0 and not self.historyHoldDone then
+                self.historyClearHintUntil = (g_currentMission ~= nil and g_currentMission.time or 0)
+                    + FarmShopPhone.HISTORY_CLEAR_HINT_MS
+            end
+            self.historyHoldMs = 0
+            self.historyHoldDone = false
+        else
+            -- Кнопка отпущена раньше времени или курсор ушёл — сбрасываем удержание.
+            self.historyHoldMs = 0
+        end
+    end
 
     if mousePressed and not mouseWasPressed and mouseX ~= nil and mouseY ~= nil then
         local index, element = elementAt(elements, mouseX, mouseY)
@@ -451,20 +489,5 @@ function FarmShopPhone:updatePhoneInput()
         end
     end)
 
-    -- X: очистить историю покупок. Первое нажатие — запрос подтверждения,
-    -- второе в течение окна — фактическая очистка (защита от случайной потери).
-    self:handleKey(Input.KEY_x, function(phone)
-        if phone.activeTab ~= "history" then
-            return
-        end
-        local now = g_currentMission ~= nil and g_currentMission.time or 0
-        local pending = phone.historyClearPendingAt
-        if pending ~= nil and (now - pending) <= FarmShopPhone.HISTORY_CLEAR_CONFIRM_MS then
-            phone.historyClearPendingAt = nil
-            phone:clearPurchaseHistory()
-        else
-            phone.historyClearPendingAt = now
-        end
-    end)
 end
 

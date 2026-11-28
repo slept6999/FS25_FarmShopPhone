@@ -538,10 +538,13 @@ function FarmShopPhone:drawPhone()
                         local cItems = columns[3]
                         local xItems = hh.colX + hh.colW * cItems.start
                         local wItems = hh.colW * cItems.span
+                        -- Ось Y в GIANTS идёт снизу вверх: первая строка должна
+                        -- быть самой ВЕРХНЕЙ, поэтому вычитаем шаг строки.
+                        local baseY = blockY + blockH - lineH
                         for li = 1, maxLines do
                             self:drawLeftAlignedText(itemLines[li],
                                 xItems + cItems.pad,
-                                blockY + (li - 1) * lineH, wItems - cItems.pad * 2,
+                                baseY - (li - 1) * lineH, wItems - cItems.pad * 2,
                                 lineH, 0.0105,
                                 hovered and 0.72 or 0.9, hovered and 0.95 or 0.95,
                                 hovered and 0.29 or 0.9, 1)
@@ -582,47 +585,63 @@ function FarmShopPhone:drawPhone()
         end
 
         
-        -- 3. НИЖНЯЯ ПЛАШКА (ФУТЕР): подсказки + кнопка закрытия.
-        -- Пока очистка ждёт подтверждения — вместо подсказки показываем запрос.
-        local clearPending = false
-        if self.historyClearPendingAt ~= nil and g_currentMission ~= nil then
-            local now = g_currentMission.time or 0
-            if (now - self.historyClearPendingAt) > FarmShopPhone.HISTORY_CLEAR_CONFIRM_MS then
-                self.historyClearPendingAt = nil
-            else
-                clearPending = true
-            end
-        end
-        if clearPending then
-            setTextColor(0.95, 0.85, 0.29, 1)
-            renderText(hist.innerX + 0.02, hf.hint1Y, 0.011,
-                FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_CONFIRM"))
-            setTextColor(0.62, 0.62, 0.62, 1)
-            renderText(hist.innerX + 0.02, hf.hint2Y, 0.011,
-                FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
-        else
-            setTextColor(0.62, 0.62, 0.62, 1)
-            renderText(hist.innerX + 0.02, hf.hint1Y, 0.011,
-                FarmShopPhone:getText("FSP_UI_HINT_HISTORY_1"))
-            renderText(hist.innerX + 0.02, hf.hint2Y, 0.011,
-                FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
-        end
+        -- 3. НИЖНЯЯ ПЛАШКА: подсказки слева, «Закрыть» по центру, очистка справа.
+        setTextColor(0.62, 0.62, 0.62, 1)
+        renderText(hist.innerX + 0.02, hf.hint1Y, 0.011,
+            FarmShopPhone:getText("FSP_UI_HINT_HISTORY_1"))
+        renderText(hist.innerX + 0.02, hf.hint2Y, 0.011,
+            FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
         setTextColor(1, 1, 1, 1)
 
-        -- Классическая красная кнопка закрытия (чистый фон + текст «Закрыть» по центру).
-        -- call_button_red содержит иконку трубки — рисуем поверх чистый прямоугольник.
+        local function drawCircleButton(x, y, size, r, g, b, a)
+            local strips = 10
+            local half = size * 0.5
+            local rowH = size / strips
+            for i = 1, strips do
+                local dy = ((i - 1) / strips - 0.5) * size
+                local halfW = math.sqrt(math.max(0, half * half - (dy + rowH * 0.5) ^ 2))
+                drawFilledRect(x + half - halfW, y + half + dy, halfW * 2, rowH, r, g, b, a)
+            end
+        end
+
+        local red = FarmShopPhone.HISTORY_BUTTON_RED
+        local redHover = FarmShopPhone.HISTORY_BUTTON_RED_HOVER
+        local redPressed = FarmShopPhone.HISTORY_BUTTON_RED_PRESSED
+
         local xHovered = self.hoverId == "history_close"
         local xPressed = self.pressedId == "history_close"
-        -- Не используем текстуру call_button_red: в ней запечена иконка трубки.
-        -- Чистый сплошной красный прямоугольник + белый текст.
-        if xPressed then
-            drawFilledRect(hf.closeX, hf.closeY, hf.closeW, hf.closeH, 0.98, 0.22, 0.18, 1)
-        else
-            drawFilledRect(hf.closeX, hf.closeY, hf.closeW, hf.closeH,
-                xHovered and 0.98 or 0.86, xHovered and 0.22 or 0.16,
-                xHovered and 0.18 or 0.13, 1)
-        end
+        local closeColor = xPressed and redPressed or (xHovered and redHover or red)
+        drawFilledRect(hf.closeX, hf.closeY, hf.closeW, hf.closeH,
+            closeColor[1], closeColor[2], closeColor[3], closeColor[4])
         self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLOSE"),
             hf.closeX, hf.closeY + 0.002, hf.closeW, hf.closeH - 0.004, 0.014, 1, 1, 1, 1)
+
+        local cHovered = self.hoverId == "history_clear"
+        local cPressed = self.pressedId == "history_clear"
+        local clearColor = cPressed and redPressed or (cHovered and redHover or red)
+        drawCircleButton(hf.clearX, hf.clearY, hf.clearSize,
+            clearColor[1], clearColor[2], clearColor[3], clearColor[4])
+        self:drawCenteredText("✕", hf.clearX, hf.clearY, hf.clearSize, hf.clearSize,
+            0.016, 1, 1, 1, 1)
+
+        local labelX = hf.clearX - 0.008 - hf.clearLabelW
+        self:drawRightAlignedText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_LABEL"),
+            labelX, hf.clearY, hf.clearLabelW, hf.clearSize, 0.0105, 0.9, 0.9, 0.9, 1)
+
+        local now = g_currentMission ~= nil and g_currentMission.time or 0
+        local holdMs = self.historyHoldMs or 0
+        if holdMs > 0 or (self.historyClearHintUntil or 0) > now then
+            local key = holdMs > 0 and "FSP_UI_HISTORY_CLEAR_HOLDING"
+                or "FSP_UI_HISTORY_CLEAR_HOLD"
+            setTextColor(0.95, 0.85, 0.29, 1)
+            renderText(labelX, hf.clearY + hf.clearSize + 0.006, 0.0105,
+                FarmShopPhone:getText(key))
+            setTextColor(1, 1, 1, 1)
+        end
+        if holdMs > 0 then
+            local progress = math.min(1, holdMs / FarmShopPhone.HISTORY_CLEAR_HOLD_MS)
+            drawFilledRect(hf.clearX, hf.clearY - 0.006, hf.clearSize * progress, 0.003,
+                0.72, 0.95, 0.29, 1)
+        end
     end
 end

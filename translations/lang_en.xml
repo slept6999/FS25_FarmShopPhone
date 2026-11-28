@@ -36,6 +36,9 @@
         <text name="FSP_UI_HISTORY" text="PURCHASE HISTORY" />
         <text name="FSP_UI_HISTORY_TITLE" text="Purchase history" />
         <text name="FSP_UI_HISTORY_CLOSE" text="Close" />
+        <text name="FSP_UI_HISTORY_CLEAR_HOLD" text="Press and hold to clear" />
+        <text name="FSP_UI_HISTORY_CLEAR_HOLDING" text="Keep holding..." />
+        <text name="FSP_UI_HISTORY_CLEAR_LABEL" text="Clear history" />
         <text name="FSP_UI_HISTORY_EMPTY" text="History is empty" />
         <text name="FSP_UI_HISTORY_STORE" text="Store" />
         <text name="FSP_UI_HISTORY_FULFILLMENT" text="Method" />
@@ -61,6 +64,6 @@
         <text name="FSP_UI_MONTH_12" text="December" />
         <text name="FSP_UI_YEAR_SHORT" text="Year" />
         <text name="FSP_UI_HINT_HISTORY_1" text="UP/DOWN - scroll · TAB - back" />
-        <text name="FSP_UI_HINT_HISTORY_2" text="X - clear history · ESC - close" />
+        <text name="FSP_UI_HINT_HISTORY_2" text="ESC - close" />
     </texts>
 </l10n>
