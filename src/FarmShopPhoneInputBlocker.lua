@@ -12,6 +12,62 @@ local function log(fmt, ...)
     print(TAG .. " " .. string.format(fmt, ...))
 end
 
+-- ВРЕМЕННАЯ read-only диагностика: удалить после контрольного прогона.
+local DIAGNOSTIC = true
+
+local function shortText(value, maxChars)
+    if value == nil then
+        return "-"
+    end
+    local text = tostring(value):gsub("[\r\n]", " ")
+    if #text > maxChars then
+        text = text:sub(1, maxChars) .. "..."
+    end
+    return text
+end
+
+local function screenKey(screen)
+    if screen == nil then
+        return "-"
+    end
+    local raw = screen.name or screen.className or screen.profile
+        or (screen.target ~= nil and screen.target.name) or ""
+    return string.lower(tostring(raw))
+end
+
+local function diagnosticLine(source)
+    if not DIAGNOSTIC then
+        return nil
+    end
+    local mission = g_currentMission
+    local system = mission ~= nil and mission.activatableObjectsSystem or nil
+    local obj = system ~= nil and system.currentActivatableObject or nil
+
+    local seconds = 0
+    if type(g_time) == "number" and g_time >= 0 then
+        seconds = g_time / 1000
+    elseif os ~= nil and type(os.clock) == "function" then
+        local ok, value = pcall(os.clock)
+        if ok and type(value) == "number" then
+            seconds = value
+        end
+    end
+
+    local gui = g_gui ~= nil and screenKey(g_gui.currentGui) or "-"
+    local listener = g_gui ~= nil and screenKey(g_gui.currentListener) or "-"
+    local guiName = g_gui ~= nil and tostring(g_gui.currentGuiName or "-") or "-"
+
+    return string.format(
+        "DIAG t=%.3f source=%s actObj=%s hasShopTrigger=%s actType=%s actText=%s actAddr=%s gui=%s listener=%s guiName=%s",
+        seconds, tostring(source),
+        obj ~= nil and "yes" or "no",
+        obj ~= nil and obj.shopTrigger ~= nil and "yes" or "no",
+        shortText(obj ~= nil and (obj.className or obj.activatableType) or nil, 28),
+        shortText(obj ~= nil and (obj.activateText or obj.name) or nil, 36),
+        obj ~= nil and shortText(tostring(obj), 24) or "-",
+        shortText(gui, 24), shortText(listener, 24), shortText(guiName, 24))
+end
+
 local function isShopMenuCall(...)
     if ShopMenu == nil then
         return false
@@ -44,6 +100,10 @@ end
 
 --- Одноразовое разрешение на открытие ShopMenu из телефона мода.
 function FarmShopPhoneInputBlocker:allowNextShopMenu()
+    local line = diagnosticLine("pre-phone")
+    if line ~= nil then
+        log("%s", line)
+    end
     self.phoneAllow = true
 end
 
@@ -170,6 +230,19 @@ function FarmShopPhoneInputBlocker:installScreenGate()
     local original = g_gui.changeScreen
     local wrapper = function(selfGui, ...)
         if isShopMenuCall(...) then
+            local source = "external"
+            if module.phoneAllow then
+                source = "phone"
+            elseif module.physicalAllow or module:isInsideShopTrigger() then
+                source = "physical"
+            elseif module.shopSession then
+                source = "session"
+            end
+            local line = diagnosticLine(source)
+            if line ~= nil then
+                log("%s", line)
+            end
+
             local allowed, reason = false, "no_permission"
             if module.shopSession then
                 -- Возврат из внутреннего экрана покупки в уже открытый магазин.
