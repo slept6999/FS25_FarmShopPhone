@@ -207,6 +207,17 @@ function FarmShopPhone:installPurchaseHooks()
     end
 end
 
+--- Определяет тип упаковки по подтверждённым полям созданного объекта.
+local function detectPackageType(object)
+    local text = tostring(object ~= nil and object.typeName or "")
+        .. " " .. tostring(object ~= nil and object.configFileName or "")
+    local lower = string.lower(text)
+    if lower:find("bigbag", 1, true) ~= nil then return "bigbag" end
+    if lower:find("pallet", 1, true) ~= nil then return "pallet" end
+    if lower:find("bag", 1, true) ~= nil then return "bag" end
+    return "piece"
+end
+
 --- Вызывается при фактическом создании объектов в рамках активного заказа.
 -- Не завершает заказ сразу: в одном открытом каталоге игрок может купить
 -- несколько позиций, поэтому доказательства накапливаются до закрытия каталога.
@@ -235,7 +246,10 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
             end
             if itemName ~= nil then
                 self.evidenceItems = self.evidenceItems or {}
-                table.insert(self.evidenceItems, itemName)
+                table.insert(self.evidenceItems, {
+                    name = itemName,
+                    package = detectPackageType(object)
+                })
             end
         end
     end
@@ -249,7 +263,13 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_CONFIRMED)
 
     print(string.format("[FarmShopPhone][Purchase] Purchase confirmed by object creation: %d object(s), items=%s, order #%d",
-        count, table.concat(self.evidenceItems or {}, ", "), FarmShopPhone.orderToken))
+        count, (function()
+            local names = {}
+            for _, item in ipairs(self.evidenceItems or {}) do
+                table.insert(names, type(item) == "table" and item.name or tostring(item))
+            end
+            return table.concat(names, ", ")
+        end)(), FarmShopPhone.orderToken))
 
     if self.fulfillment == "delivery" then
         FarmShopPhone.pendingDelivery = true

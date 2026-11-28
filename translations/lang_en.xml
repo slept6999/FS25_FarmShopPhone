@@ -47,6 +47,12 @@
         <text name="FSP_UI_HISTORY_DELIVERY" text="Delivery" />
         <text name="FSP_UI_HISTORY_CALL" text="Call" />
         <text name="FSP_UI_HISTORY_TOTAL" text="Total" />
+        <text name="FSP_UI_HISTORY_COUNT" text="Qty" />
+        <text name="FSP_UI_HISTORY_PACKAGE" text="Package" />
+        <text name="FSP_UI_PACKAGE_BAG" text="bag" />
+        <text name="FSP_UI_PACKAGE_PALLET" text="pallet" />
+        <text name="FSP_UI_PACKAGE_BIGBAG" text="big bag" />
+        <text name="FSP_UI_PACKAGE_PIECE" text="pc." />
         <text name="FSP_UI_HISTORY_CLEAR" text="Clear history" />
         <text name="FSP_UI_HISTORY_CLEAR_CONFIRM" text="Press again to confirm" />
         <text name="FSP_UI_HISTORY_PICKUP" text="Pickup" />

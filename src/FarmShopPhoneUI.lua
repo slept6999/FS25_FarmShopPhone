@@ -129,6 +129,24 @@ function FarmShopPhone:drawRightAlignedText(value, x, y, w, h, size, r, g, b, a)
     setTextColor(1, 1, 1, 1)
 end
 
+--- Подпись типа упаковки для колонки истории.
+local PACKAGE_KEYS = {
+    bag = "FSP_UI_PACKAGE_BAG",
+    pallet = "FSP_UI_PACKAGE_PALLET",
+    bigbag = "FSP_UI_PACKAGE_BIGBAG",
+    piece = "FSP_UI_PACKAGE_PIECE"
+}
+local function packageLabel(value)
+    if value == nil or value == "" then
+        return "—"
+    end
+    local key = PACKAGE_KEYS[tostring(value)]
+    if key ~= nil then
+        return FarmShopPhone:getText(key)
+    end
+    return tostring(value)
+end
+
 --- Форматирует деньги для таблицы истории: «54 608,00 €» (без двойного символа валюты).
 local function formatHistoryMoney(value)
     local v = tonumber(value) or 0
@@ -464,6 +482,9 @@ function FarmShopPhone:drawPhone()
             if col.align == "left" then
                 self:drawLeftAlignedText(label, x + col.pad, hh.headerY,
                     w - col.pad * 2, hh.headerH, col.headerSize, 0.85, 0.95, 0.45, 1)
+            elseif col.align == "center" then
+                self:drawCenteredText(label, x, hh.headerY, w, hh.headerH,
+                    col.headerSize, 0.85, 0.95, 0.45, 1)
             else
                 self:drawRightAlignedText(label, x, hh.headerY,
                     w - col.pad, hh.headerH, col.headerSize, 0.85, 0.95, 0.45, 1)
@@ -530,8 +551,8 @@ function FarmShopPhone:drawPhone()
                         -- Товар: перенос по словам, 3 строки максимум
                         local itemText = (entry.itemNames ~= nil and entry.itemNames ~= "")
                             and entry.itemNames or "—"
-                        local itemLines = FarmShopPhone:wrapTextByChars(itemText, 22)
-                        local maxLines = math.min(3, #itemLines)
+                        local itemLines = FarmShopPhone:wrapTextByChars(itemText, 32)
+                        local maxLines = math.min(2, #itemLines)
                         local lineH = 0.014
                         local blockH = maxLines * lineH
                         local blockY = entryY + (rowH - blockH) * 0.5
@@ -549,13 +570,24 @@ function FarmShopPhone:drawPhone()
                                 hovered and 0.72 or 0.9, hovered and 0.95 or 0.95,
                                 hovered and 0.29 or 0.9, 1)
                         end
+                        -- Количество и упаковка (агрегированные при записи чека).
+                        local cCount = columns[4]
+                        self:drawCenteredText(tostring(entry.itemCount or ""),
+                            hh.colX + hh.colW * cCount.start, entryY,
+                            hh.colW * cCount.span, rowH, 0.011, 0.9, 0.95, 0.9, 1)
+                        local cPack = columns[5]
+                        self:drawLeftAlignedText(packageLabel(entry.packageType),
+                            hh.colX + hh.colW * cPack.start + cPack.pad, entryY,
+                            hh.colW * cPack.span - cPack.pad * 2, rowH, 0.010,
+                            0.85, 0.9, 0.95, 1)
+
                         -- Доставка / Звонок / Итого
                         local money = {
-                            { col = columns[4], value = (entry.deliveryFee and entry.deliveryFee > 0)
+                            { col = columns[6], value = (entry.deliveryFee and entry.deliveryFee > 0)
                                 and formatHistoryMoney(entry.deliveryFee) or "" },
-                            { col = columns[5], value = (entry.callFee and entry.callFee > 0)
+                            { col = columns[7], value = (entry.callFee and entry.callFee > 0)
                                 and formatHistoryMoney(entry.callFee) or "" },
-                            { col = columns[6], value = formatHistoryMoney(entry.total or 0) }
+                            { col = columns[8], value = formatHistoryMoney(entry.total or 0) }
                         }
                         for mi, cell in ipairs(money) do
                             local x = hh.colX + hh.colW * cell.col.start
@@ -633,10 +665,15 @@ function FarmShopPhone:drawPhone()
         end
 
         if hintActive then
+            local warnW = math.min(hist.innerW - 0.04, 0.34)
+            local buttonCenter = hf.clearX + hf.clearW * 0.5
+            local warnX = buttonCenter - warnW * 0.5
+            warnX = math.max(hist.innerX + 0.02,
+                math.min(warnX, hist.innerX + hist.innerW - 0.02 - warnW))
             setTextColor(0.95, 0.85, 0.29, 1)
             self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_HOLD"),
-                hf.clearX - 0.16, hf.clearY + hf.clearH + 0.006,
-                hf.clearW + 0.32, 0.02, 0.0105, 0.95, 0.85, 0.29, 1)
+                warnX, hf.clearY + hf.clearH + 0.006,
+                warnW, 0.02, 0.0105, 0.95, 0.85, 0.29, 1)
             setTextColor(1, 1, 1, 1)
         end
         if holdMs > 0 then

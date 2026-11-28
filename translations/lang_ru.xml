@@ -47,6 +47,12 @@
         <text name="FSP_UI_HISTORY_DELIVERY" text="Доставка" />
         <text name="FSP_UI_HISTORY_CALL" text="Звонок" />
         <text name="FSP_UI_HISTORY_TOTAL" text="Итого" />
+        <text name="FSP_UI_HISTORY_COUNT" text="Кол-во" />
+        <text name="FSP_UI_HISTORY_PACKAGE" text="Упаковка" />
+        <text name="FSP_UI_PACKAGE_BAG" text="мешок" />
+        <text name="FSP_UI_PACKAGE_PALLET" text="паллета" />
+        <text name="FSP_UI_PACKAGE_BIGBAG" text="бигбэг" />
+        <text name="FSP_UI_PACKAGE_PIECE" text="шт." />
         <text name="FSP_UI_HISTORY_CLEAR" text="Очистить историю" />
         <text name="FSP_UI_HISTORY_CLEAR_CONFIRM" text="Нажмите ещё раз для подтверждения" />
         <text name="FSP_UI_HISTORY_PICKUP" text="Самовывоз" />

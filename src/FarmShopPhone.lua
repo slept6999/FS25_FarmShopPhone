@@ -155,12 +155,14 @@ FarmShopPhone.UI = {
 -- не могут разойтись при изменении пропорций колонок.
 -- start/span — доли от histHeader.colW; pad — внутренний отступ ячейки.
 FarmShopPhone.HISTORY_COLUMNS = {
-    { key = "FSP_UI_HISTORY_STORE",       start = 0.000, span = 0.26, align = "left",  pad = 0.004, headerSize = 0.0125 },
-    { key = "FSP_UI_HISTORY_FULFILLMENT", start = 0.260, span = 0.07, align = "left",  pad = 0.002, headerSize = 0.0090 },
-    { key = "FSP_UI_HISTORY_AMOUNT",      start = 0.330, span = 0.27, align = "left",  pad = 0.004, headerSize = 0.0125 },
-    { key = "FSP_UI_HISTORY_DELIVERY",    start = 0.600, span = 0.13, align = "right", pad = 0.004, headerSize = 0.0110 },
-    { key = "FSP_UI_HISTORY_CALL",        start = 0.730, span = 0.11, align = "right", pad = 0.004, headerSize = 0.0110 },
-    { key = "FSP_UI_HISTORY_TOTAL",       start = 0.840, span = 0.16, align = "right", pad = 0.004, headerSize = 0.0110 }
+    { key = "FSP_UI_HISTORY_STORE",       start = 0.00, span = 0.18, align = "left",   pad = 0.004, headerSize = 0.0120 },
+    { key = "FSP_UI_HISTORY_FULFILLMENT", start = 0.18, span = 0.10, align = "left",   pad = 0.002, headerSize = 0.0090 },
+    { key = "FSP_UI_HISTORY_AMOUNT",      start = 0.28, span = 0.24, align = "left",   pad = 0.004, headerSize = 0.0120 },
+    { key = "FSP_UI_HISTORY_COUNT",       start = 0.52, span = 0.08, align = "center", pad = 0.002, headerSize = 0.0100 },
+    { key = "FSP_UI_HISTORY_PACKAGE",     start = 0.60, span = 0.12, align = "left",   pad = 0.002, headerSize = 0.0100 },
+    { key = "FSP_UI_HISTORY_DELIVERY",    start = 0.72, span = 0.09, align = "right",  pad = 0.004, headerSize = 0.0100 },
+    { key = "FSP_UI_HISTORY_CALL",        start = 0.81, span = 0.08, align = "right",  pad = 0.004, headerSize = 0.0100 },
+    { key = "FSP_UI_HISTORY_TOTAL",       start = 0.89, span = 0.11, align = "right",  pad = 0.004, headerSize = 0.0110 }
 }
 
 --- Единый расчёт геометрии обеих панелей. Используется и отрисовкой (UI), и хит-тестом (Input),
@@ -268,7 +270,7 @@ function FarmShopPhone:getUILayout()
             closeX = hist.innerX + (hist.innerW - closeW) * 0.5,
             closeY = centerY - closeH * 0.5,
             clearW = closeW, clearH = closeH,
-            clearX = hist.innerX + hist.innerW - closeW - 0.008,
+            clearX = hist.innerX + hist.innerW - closeW - 0.02,
             clearY = centerY - closeH * 0.5
         }
 
@@ -561,9 +563,32 @@ function FarmShopPhone:addPurchaseHistoryEntry()
     local deliveryAmt = self.deliveryTotalCharges or 0
     local callAmt = self.callFeeAmount or 0
     local total = purchaseAmt + deliveryAmt + callAmt
-    -- Собираем названия купленных предметов.
-    local items = self.evidenceItems or {}
-    local itemNames = table.concat(items, ", ")
+    -- Группируем одинаковые товары: вместо «Корм, Корм, Корм» пишем
+    -- название один раз и отдельно считаем количество и упаковку.
+    local groups, order = {}, {}
+    for _, item in ipairs(self.evidenceItems or {}) do
+        local name = type(item) == "table" and item.name or item
+        local package = type(item) == "table" and item.package or "piece"
+        if name ~= nil and name ~= "" then
+            if groups[name] == nil then
+                groups[name] = { name = name, count = 0, package = package }
+                table.insert(order, name)
+            end
+            groups[name].count = groups[name].count + 1
+            if package ~= "piece" then
+                groups[name].package = package
+            end
+        end
+    end
+    local names, counts, packages = {}, {}, {}
+    for _, name in ipairs(order) do
+        table.insert(names, name)
+        table.insert(counts, tostring(groups[name].count))
+        table.insert(packages, groups[name].package)
+    end
+    local itemNames = table.concat(names, ", ")
+    local itemCount = table.concat(counts, ", ")
+    local packageType = table.concat(packages, ", ")
     local entry = {
         store = self.orderStoreName or "",
         fulfillment = self.fulfillment or "pickup",
@@ -577,6 +602,8 @@ function FarmShopPhone:addPurchaseHistoryEntry()
         minute = minute,
         objectsCount = self.evidenceObjects or 0,
         itemNames = itemNames,
+        itemCount = itemCount,
+        packageType = packageType,
         total = total,
     }
     self.purchaseHistory = self.purchaseHistory or {}
@@ -743,6 +770,8 @@ function FarmShopPhone:savePurchaseHistory()
             setXMLString(xmlFile, p .. "#store", tostring(entry.store or ""))
             setXMLString(xmlFile, p .. "#fulfillment", tostring(entry.fulfillment or ""))
             setXMLString(xmlFile, p .. "#itemNames", tostring(entry.itemNames or ""))
+            setXMLString(xmlFile, p .. "#itemCount", tostring(entry.itemCount or ""))
+            setXMLString(xmlFile, p .. "#packageType", tostring(entry.packageType or ""))
             setXMLFloat(xmlFile, p .. "#purchaseAmount", tonumber(entry.purchaseAmount) or 0)
             setXMLFloat(xmlFile, p .. "#deliveryFee", tonumber(entry.deliveryFee) or 0)
             setXMLFloat(xmlFile, p .. "#callFee", tonumber(entry.callFee) or 0)
@@ -791,6 +820,8 @@ function FarmShopPhone:loadPurchaseHistory()
             store = getXMLString(xmlFile, p .. "#store") or "",
             fulfillment = getXMLString(xmlFile, p .. "#fulfillment") or "pickup",
             itemNames = getXMLString(xmlFile, p .. "#itemNames") or "",
+            itemCount = getXMLString(xmlFile, p .. "#itemCount") or "",
+            packageType = getXMLString(xmlFile, p .. "#packageType") or "",
             purchaseAmount = getXMLFloat(xmlFile, p .. "#purchaseAmount") or 0,
             deliveryFee = getXMLFloat(xmlFile, p .. "#deliveryFee") or 0,
             callFee = getXMLFloat(xmlFile, p .. "#callFee") or 0,
