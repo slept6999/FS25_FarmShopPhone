@@ -1,6 +1,6 @@
-# Фермерский телефон — FS25 Farm Shop Phone
+﻿# Фермерский телефон — FS25 Farm Shop Phone
 
-Мод добавляет в Farming Simulator 25 телефонный интерфейс для покупок на существующих торговых точках карты: обнаружение магазинов, выбор самовывоза или доставки к игроку, открытие штатного каталога FS25.
+Мод добавляет в Farming Simulator 25 телефон для покупок в магазинах карты. Вы выбираете продавца, решаете, забрать товар самому или заказать доставку, и видите все свои покупки в удобном списке. Большой магазин больше не открывается случайным нажатием из любого места — только по телефону или когда вы действительно стоите рядом с ним.
 
 <table width="100%">
 <tr>
@@ -20,6 +20,12 @@
 <li>Два способа получения: <b>самовывоз</b> и <b>доставка к игроку</b> с доплатой 2,5 % (максимум 5000). Плата за звонок — 10, списывается только при успешном открытии магазина.</li>
 <li>Проверка места доставки: рельеф, уклон, вода, коллизии, отступ от игрока/машины.</li>
 <li>Факт покупки подтверждается реальным созданием объекта; заказ завершается успехом только после завершения всех его загрузок.</li>
+<li><b>История покупок</b>: все заказы по месяцам с товарами и суммами. Список можно листать, нажатие на месяц скрывает и снова показывает его записи.</li>
+<li>Историю можно очистить, но только после второго нажатия — случайно потерять записи нельзя.</li>
+<li>Записи сохраняются вместе с игрой. Если выйти без сохранения, покупок, которых в сохранении нет, в истории не появится.</li>
+<li>Общий магазин открывается только по телефону или рядом с его входом. Нажатие вдали от магазина больше не открывает каталог.</li>
+<li>Магазины техники и паллет работают как раньше: подошли — нажали действие.</li>
+<li>После покупки каталог всегда можно закрыть обычной клавишей.</li>
 <li>Только одиночная игра.</li>
 </ul>
 
@@ -40,7 +46,7 @@
 
 # Farm Shop Phone for FS25 (English)
 
-The mod adds a phone interface to Farming Simulator 25 for buying at the existing map shops: shop discovery, pickup or delivery-to-player, and opening the original FS25 catalog.
+The mod adds a phone to Farming Simulator 25 for shopping at the map's existing stores. Pick a seller, choose pickup or delivery to your location, and see all your purchases in a handy list. The main shop no longer opens by accident from anywhere — only through the phone or when you are actually next to it.
 
 <table width="100%">
 <tr>
@@ -60,6 +66,12 @@ The mod adds a phone interface to Farming Simulator 25 for buying at the existin
 <li>Two fulfillment methods: <b>pickup</b> and <b>delivery to the player</b> with a 2.5% surcharge (max. 5000). A phone-call fee of 10 is charged only when the store opens successfully.</li>
 <li>Delivery spot validation: terrain, slope, water, collisions, clearance from the player/vehicle.</li>
 <li>Purchase is confirmed by actual object creation; an order completes successfully only after all of its loads finish.</li>
+<li><b>Purchase history</b>: all orders grouped by month with goods and totals. You can scroll the list, and clicking a month hides or shows its entries.</li>
+<li>History can be cleared, but only after a second press — you cannot lose it by accident.</li>
+<li>Entries are saved with your game. If you quit without saving, purchases that are not in the save will not show up.</li>
+<li>The main shop opens only through the phone or when you stand next to it. Pressing the action key far away no longer opens the catalog.</li>
+<li>Vehicle and pallet shops work as before: walk up and use the action key.</li>
+<li>The catalog always closes normally after a purchase.</li>
 <li>Single-player only.</li>
 </ul>
 
