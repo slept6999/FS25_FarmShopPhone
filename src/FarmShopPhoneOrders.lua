@@ -227,6 +227,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
     end
 
     local count = 0
+    local batchItems = {}
     for _, object in ipairs(objects) do
         if object ~= nil then
             count = count + 1
@@ -245,17 +246,37 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
                 itemName = object.typeName
             end
             if itemName ~= nil then
+                local item = { name = itemName, package = detectPackageType(object) }
                 self.evidenceItems = self.evidenceItems or {}
-                table.insert(self.evidenceItems, {
-                    name = itemName,
-                    package = detectPackageType(object)
-                })
+                table.insert(self.evidenceItems, item)
+                table.insert(batchItems, item)
             end
         end
     end
     if count == 0 then
         return
     end
+
+    -- Цена конкретной покупки: дельта баланса с момента предыдущей покупки.
+    -- Плата за звонок уже списана до заказа, плата за доставку — после закрытия каталога.
+    local balanceNow = self:getCurrentFarmBalance()
+    if self.lastPurchaseBalance == nil then
+        self.lastPurchaseBalance = self.orderBalanceBefore or balanceNow
+    end
+    local purchaseAmount = 0
+    if balanceNow ~= nil and self.lastPurchaseBalance ~= nil then
+        purchaseAmount = math.max(0, self.lastPurchaseBalance - balanceNow)
+    end
+    self.lastPurchaseBalance = balanceNow
+
+    local year, month, day, hour, minute = self:getCurrentGameTime()
+    self.purchaseSnapshots = self.purchaseSnapshots or {}
+    table.insert(self.purchaseSnapshots, {
+        items = batchItems,
+        purchaseAmount = purchaseAmount,
+        objectsCount = count,
+        time = { year, month, day, hour, minute }
+    })
 
     self.evidenceObjects = self.evidenceObjects + count
     FarmShopPhone.purchaseConfirmed = true
@@ -352,8 +373,17 @@ function FarmShopPhone:finalizeOrderSuccess()
     if g_localPlayer ~= nil then
         g_localPlayer.isControlEnabled = true
     end
-    -- Запись в историю покупок (после успешного завершения заказа)
-    FarmShopPhone:addPurchaseHistoryEntry()
+    -- Запись в историю: каждая покупка внутри открытого каталога — отдельная строка.
+    local snapshots = self.purchaseSnapshots or {}
+    if #snapshots > 0 then
+        FarmShopPhone:splitFeesAcrossSnapshots(snapshots,
+            FarmShopPhone.deliveryTotalCharges or 0, self.callFeeAmount or 0)
+        for _, snapshot in ipairs(snapshots) do
+            FarmShopPhone:addPurchaseHistoryEntry(snapshot)
+        end
+    else
+        FarmShopPhone:addPurchaseHistoryEntry()
+    end
     -- Теперь можно обнулить буферы, так как история уже зафиксирована.
     FarmShopPhone.evidenceSpent = 0
     FarmShopPhone.deliveryTotalCharges = 0

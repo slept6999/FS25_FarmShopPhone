@@ -562,21 +562,58 @@ function FarmShopPhone:abortOrder(reason)
     self:resetOrderContext()
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.CANCELLED
 end
+--- Распределяет комиссию доставки пропорционально сумме покупок.
+-- Плата за звонок относится к звонку и пишется только в первую запись.
+function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
+    local total = 0
+    for _, snap in ipairs(snapshots or {}) do
+        total = total + (snap.purchaseAmount or 0)
+    end
+    local original = deliveryAmt or 0
+    local left = original
+    for i, snap in ipairs(snapshots or {}) do
+        local fee = 0
+        if total > 0 and i < #snapshots then
+            fee = math.floor(original * (snap.purchaseAmount or 0) / total * 100 + 0.5) / 100
+            left = left - fee
+        else
+            fee = left
+        end
+        snap.deliveryFee = fee
+        snap.callFee = (i == 1) and (callAmt or 0) or 0
+    end
+end
+
 --- Добавляет запись о завершённой покупке в историю и сохраняет.
-function FarmShopPhone:addPurchaseHistoryEntry()
-    if not self.orderSettled then
+function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
+    if not self.orderSettled and snapshot == nil then
         return
     end
     local year, month, day, hour, minute = self:getCurrentGameTime()
-    -- Используем зафиксированные суммы (не флаги!), так как буферы обнуляются после истории.
-    local purchaseAmt = self.evidenceSpent or 0
-    local deliveryAmt = self.deliveryTotalCharges or 0
-    local callAmt = self.callFeeAmount or 0
+    local purchaseAmt, deliveryAmt, callAmt
+    local items = self.evidenceItems or {}
+    local objectsCount = self.evidenceObjects or 0
+    if snapshot ~= nil then
+        purchaseAmt = snapshot.purchaseAmount or 0
+        deliveryAmt = snapshot.deliveryFee or 0
+        callAmt = snapshot.callFee or 0
+        items = snapshot.items or {}
+        objectsCount = snapshot.objectsCount or 0
+        if snapshot.time ~= nil then
+            year, month, day, hour, minute = snapshot.time[1], snapshot.time[2],
+                snapshot.time[3], snapshot.time[4], snapshot.time[5]
+        end
+    else
+        -- Используем зафиксированные суммы (не флаги!), так как буферы обнуляются после истории.
+        purchaseAmt = self.evidenceSpent or 0
+        deliveryAmt = self.deliveryTotalCharges or 0
+        callAmt = self.callFeeAmount or 0
+    end
     local total = purchaseAmt + deliveryAmt + callAmt
     -- Группируем одинаковые товары: вместо «Корм, Корм, Корм» пишем
     -- название один раз и отдельно считаем количество и упаковку.
     local groups, order = {}, {}
-    for _, item in ipairs(self.evidenceItems or {}) do
+    for _, item in ipairs(items) do
         local name = type(item) == "table" and item.name or item
         local package = type(item) == "table" and item.package or "piece"
         if name ~= nil and name ~= "" then
@@ -610,7 +647,7 @@ function FarmShopPhone:addPurchaseHistoryEntry()
         day = day,
         hour = hour,
         minute = minute,
-        objectsCount = self.evidenceObjects or 0,
+        objectsCount = objectsCount,
         itemNames = itemNames,
         itemCount = itemCount,
         packageType = packageType,

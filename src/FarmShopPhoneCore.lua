@@ -68,6 +68,8 @@ function FarmShopPhone:resetOrderContext()
     self.evidenceObjects = 0
     self.evidenceItems = {}
     self.evidenceSpent = 0
+    self.purchaseSnapshots = {}
+    self.lastPurchaseBalance = nil
     self.pendingLoads = {}
     self.pendingLoadCount = 0
     self.pendingWaitTimer = 0
