@@ -436,7 +436,6 @@ function FarmShopPhone:loadMap()
     self:loadUiAssets()
     self:installFinanceHook()
     self:installPurchaseHooks()
-    self:installPalletBagOverride()
     self:discoverStores()
     -- Диагностический перехват onToggleStore: только логирование, без блокировки.
     if FarmShopPhoneInputBlocker ~= nil then
