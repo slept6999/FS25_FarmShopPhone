@@ -643,6 +643,52 @@ function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
     end
 end
 
+--- Нормализует сырые загрузки заказа вPurchaseEntry — единственный контракт истории.
+-- Вход: rawLoads — снимки загрузок purchaseSnapshots; financeData — суммы комиссий.
+-- Выход: массив PurchaseEntry; UI продолжает читать только purchaseHistory.
+function FarmShopPhone:normalizePurchase(rawLoads, financeData)
+    local entries = {}
+    local stamps = { self:getCurrentGameTime() }
+    for _, snap in ipairs(rawLoads or {}) do
+        snap.purchaseAmount = snap.totalPrice or snap.purchaseAmount or 0
+        local first = (snap.items or {})[1] or {}
+        local itemName = snap.itemName or first.name
+        if itemName == nil or itemName == "" then
+            itemName = "unknown"
+        end
+        local quantity = snap.quantity or 0
+        if quantity <= 0 then
+            for _, item in ipairs(snap.items or {}) do
+                quantity = quantity + math.max(1, math.floor(tonumber(item.count) or 1))
+            end
+        end
+        if quantity <= 0 then
+            quantity = math.max(1, snap.objectsCount or 1)
+        end
+        local unit = snap.unit or first.package or "piece"
+        local entry = {
+            itemName = itemName,
+            quantity = quantity,
+            unit = unit,
+            totalPrice = snap.purchaseAmount or 0,
+            storeName = self.orderStoreName or "",
+            timestamp = stamps[1],
+            -- Обратносовместимые поля для addPurchaseHistoryEntry:
+            purchaseAmount = snap.purchaseAmount or 0,
+            deliveryFee = 0,
+            callFee = 0,
+            items = { { name = itemName, package = unit, count = quantity } },
+            objectsCount = quantity,
+            time = snap.time or stamps
+        }
+        table.insert(entries, entry)
+    end
+    self:splitFeesAcrossSnapshots(entries,
+        financeData and financeData.delivery or 0,
+        financeData and financeData.call or 0)
+    return entries
+end
+
 --- Добавляет запись о завершённой покупке в историю и сохраняет.
 function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
     if not self.orderSettled and snapshot == nil then
@@ -653,11 +699,13 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
     local items = self.evidenceItems or {}
     local objectsCount = self.evidenceObjects or 0
     if snapshot ~= nil then
-        purchaseAmt = snapshot.purchaseAmount or 0
+        purchaseAmt = snapshot.totalPrice or snapshot.purchaseAmount or 0
         deliveryAmt = snapshot.deliveryFee or 0
         callAmt = snapshot.callFee or 0
-        items = snapshot.items or {}
-        objectsCount = snapshot.objectsCount or 0
+        items = snapshot.itemName ~= nil
+            and { { name = snapshot.itemName, package = snapshot.unit, count = snapshot.quantity } }
+            or (snapshot.items or {})
+        objectsCount = snapshot.quantity or snapshot.objectsCount or 0
         if snapshot.time ~= nil then
             year, month, day, hour, minute = snapshot.time[1], snapshot.time[2],
                 snapshot.time[3], snapshot.time[4], snapshot.time[5]

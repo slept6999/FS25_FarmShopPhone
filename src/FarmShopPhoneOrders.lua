@@ -449,17 +449,18 @@ function FarmShopPhone:finalizeOrderSuccess()
     if g_localPlayer ~= nil then
         g_localPlayer.isControlEnabled = true
     end
-    -- Запись в историю: каждая покупка внутри открытого каталога — отдельная строка.
+    -- Единая точка нормализации: сырые загрузки -> PurchaseEntry -> история.
     local snapshots = self.purchaseSnapshots or {}
-    if #snapshots > 0 then
-        FarmShopPhone:splitFeesAcrossSnapshots(snapshots,
-            FarmShopPhone.deliveryTotalCharges or 0, self.callFeeAmount or 0)
-        for _, snapshot in ipairs(snapshots) do
-            if (snapshot.purchaseAmount or 0) > 0 or #(snapshot.items or {}) > 0 then
-                FarmShopPhone:addPurchaseHistoryEntry(snapshot)
-            end
+    local entries = FarmShopPhone:normalizePurchase(snapshots, {
+        delivery = FarmShopPhone.deliveryTotalCharges or 0,
+        call = self.callFeeAmount or 0
+    })
+    for _, entry in ipairs(entries) do
+        if (entry.totalPrice or 0) > 0 or (entry.quantity or 0) > 0 then
+            FarmShopPhone:addPurchaseHistoryEntry(entry)
         end
-    else
+    end
+    if #entries == 0 then
         FarmShopPhone:addPurchaseHistoryEntry()
     end
     -- Теперь можно обнулить буферы, так как история уже зафиксирована.
