@@ -504,7 +504,10 @@ function FarmShopPhone:update(dt)
     -- Обработка клавиши O (открыть/закрыть телефон) через edge detection.
     -- Не используем перехват PlayerInputComponent, чтобы не конфликтовать с движением игрока и мышью.
     local oPressed = Input.isKeyPressed(Input.KEY_o)
-    local oKey = tostring(Input.KEY_o)
+    if self.cachedOKey == nil then
+        self.cachedOKey = tostring(Input.KEY_o)
+    end
+    local oKey = self.cachedOKey
     local oWasPressed = self.keyStates[oKey]
     self.keyStates[oKey] = oPressed
     if oPressed and not oWasPressed then
@@ -614,11 +617,16 @@ function FarmShopPhone:update(dt)
         end
     end
 
-    -- Периодическая проверка доступности выбранных магазинов (каждые 5 секунд)
-    self.storeAvailabilityTimer = self.storeAvailabilityTimer + dt
-    if self.storeAvailabilityTimer > 5000 then  -- 5 seconds
+    -- Периодическая проверка нужна только при открытом телефоне.
+    -- При закрытом — список всё равно пересоздаётся в openPhone().
+    if self.phoneOpen then
+        self.storeAvailabilityTimer = self.storeAvailabilityTimer + dt
+        if self.storeAvailabilityTimer > 5000 then
+            self.storeAvailabilityTimer = 0
+            self:verifyStoreAvailability()
+        end
+    else
         self.storeAvailabilityTimer = 0
-        self:verifyStoreAvailability()
     end
 end
 

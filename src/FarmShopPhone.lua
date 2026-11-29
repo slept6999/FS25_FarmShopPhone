@@ -170,6 +170,13 @@ FarmShopPhone.HISTORY_COLUMNS = {
 function FarmShopPhone:getUILayout()
     local ui = FarmShopPhone.UI
     local isHistory = self.activeTab == "history"
+
+    -- Макет зависит только от активной вкладки; пересоздавать его каждый кадр не нужно.
+    local cacheKey = isHistory and "history" or "shops"
+    self.uiLayoutCache = self.uiLayoutCache or {}
+    if self.uiLayoutCache[cacheKey] ~= nil then
+        return self.uiLayoutCache[cacheKey]
+    end
     local baseW = ui.w
     local histW = baseW * ui.histWidthFactor
     local gap = ui.histGap
@@ -288,11 +295,13 @@ function FarmShopPhone:getUILayout()
         }
     end
 
-    return {
+    local layout = {
         isHistory = isHistory, baseX = baseX, baseW = baseW, histW = histW, gap = gap,
         left = left, hist = hist, controls = controls,
         histHeader = histHeader, histList = histList, histFooter = histFooter
     }
+    self.uiLayoutCache[cacheKey] = layout
+    return layout
 end
 
 -- Первая видимая строка списка магазинов (прокрутка).
@@ -362,6 +371,7 @@ FarmShopPhone.CALL_FEE = 10
 -- История нажатий клавиш для определения одиночных нажатий ( edge detection ).
 FarmShopPhone.keyStates = {}
 FarmShopPhone.storeAvailabilityTimer = 0
+FarmShopPhone.historyRevision = 0
 
 -- Состояния интерактивных элементов (ТЗ §3, §4).
 FarmShopPhone.focusIndex = 0     -- индекс элемента в фокусе (0 — фокуса нет)
@@ -608,6 +618,7 @@ function FarmShopPhone:addPurchaseHistoryEntry()
     }
     self.purchaseHistory = self.purchaseHistory or {}
     table.insert(self.purchaseHistory, entry)
+    self.historyRevision = (self.historyRevision or 0) + 1
     -- История живёт В ПАМЯТИ. На диск пишем только при сохранении игры
     -- (хук FSBaseMission.saveSavegame), чтобы не было рассинхрона
     -- при выходе игрока без сохранения.
@@ -664,6 +675,10 @@ end
 --- Перестраивает плоский список истории в группы по месяцам.
 -- Возвращает массив строк {kind="month"|"entry", key, entry, index, label}.
 function FarmShopPhone:buildHistoryRows()
+    self.historyRevision = self.historyRevision or 0
+    if self.historyRowsCache ~= nil and self.historyRowsRevision == self.historyRevision then
+        return self.historyRowsCache
+    end
     local rows = {}
     local groups = {}
     local history = self.purchaseHistory or {}
@@ -696,12 +711,15 @@ function FarmShopPhone:buildHistoryRows()
             end
         end
     end
+    self.historyRowsCache = rows
+    self.historyRowsRevision = self.historyRevision
     return rows
 end
 
 --- Переключает раскрытие месяца.
 function FarmShopPhone:toggleHistoryMonth(key)
     self.historyCollapsed[key] = not (self.historyCollapsed[key] == true)
+    self.historyRevision = (self.historyRevision or 0) + 1
 end
 
 --- Ограничивает смещение прокрутки истории.
@@ -796,6 +814,7 @@ end
 --- Загружает историю покупок из папки сохранения игры (purchase_history.xml).
 -- Отсутствующий/битый файл не считается ошибкой: стартуем с пустой историей.
 function FarmShopPhone:loadPurchaseHistory()
+    self.historyRevision = (self.historyRevision or 0) + 1
     local key = "purchaseHistory"
     local dir = FarmShopPhone:getSavegameDirectoryPath()
     if dir == nil or dir == "" then
@@ -844,6 +863,7 @@ end
 function FarmShopPhone:clearPurchaseHistory()
     -- Очистка тоже только в памяти; на диск попадёт при следующем сохранении игры.
     self.purchaseHistory = {}
+    self.historyRevision = (self.historyRevision or 0) + 1
     print("[MOD DEBUG] Purchase history cleared in memory")
 end
 

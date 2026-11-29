@@ -67,6 +67,22 @@ end
 --- Возвращает упорядоченный список интерактивных элементов текущего экрана.
 -- Каждый элемент: { id, rect = {x,y,w,h}, enabled, action(self) }.
 function FarmShopPhone:getInteractiveElements()
+    -- Элементы создаются при каждом кадре; кэшируем по компактной подписи состояния.
+    local signature = table.concat({
+        self.phoneOpen and "1" or "0",
+        self.activeTab or "",
+        tostring(self.selectedStore or 0),
+        tostring(self.storeScrollOffset or 1),
+        self.fulfillment or "",
+        tostring(#self.stores),
+        tostring(#(self.purchaseHistory or {})),
+        tostring(self.historyScrollOffset or 0),
+        tostring(self.historyRevision or 0)
+    }, "|")
+    if self.uiElementsSignature == signature and self.uiElementsCache ~= nil then
+        return self.uiElementsCache
+    end
+
     local ui = FarmShopPhone.UI
     local layout = self:getUILayout()
     local main = layout.left
@@ -210,6 +226,8 @@ function FarmShopPhone:getInteractiveElements()
         end
     end
 
+    self.uiElementsCache = elements
+    self.uiElementsSignature = signature
     return elements
 end
 

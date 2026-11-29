@@ -328,6 +328,9 @@ end
 --- Проверяет актуальность списка магазинов и удаляет недоступные (ТЗ §1).
 -- Точка исключается, если объект удалён, выгружен со сцены или потерял ссылку.
 function FarmShopPhone:verifyStoreAvailability()
+    if not self.phoneOpen then
+        return false
+    end
     local mission = g_currentMission
     if mission == nil then
         return false
