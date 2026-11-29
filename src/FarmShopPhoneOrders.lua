@@ -125,7 +125,7 @@ function FarmShopPhone:installPurchaseHooks()
             local wrapped = function(cbTarget, objects, loadingState, cbArgs)
                 if belongsToOrder and loadToken == FarmShopPhone.orderToken
                         and loadingState == vehicleOkState and objects ~= nil and #objects > 0 then
-                    local ok = pcall(FarmShopPhone.onOrderObjectsCreated, FarmShopPhone, objects)
+                    local ok = pcall(FarmShopPhone.onOrderObjectsCreated, FarmShopPhone, objects, loadData)
                     if not ok then
                         print("[FarmShopPhone][Purchase] ERROR in object-creation handler")
                     end
@@ -173,7 +173,7 @@ function FarmShopPhone:installPurchaseHooks()
 
                     local okState = (loadingState == nil) or (loadingState == placeableOkState)
                     if okState and #list > 0 then
-                        local ok = pcall(FarmShopPhone.onOrderObjectsCreated, FarmShopPhone, list)
+                        local ok = pcall(FarmShopPhone.onOrderObjectsCreated, FarmShopPhone, list, loadData)
                         if not ok then
                             print("[FarmShopPhone][Purchase] ERROR in object-creation handler")
                         end
@@ -207,27 +207,55 @@ function FarmShopPhone:installPurchaseHooks()
     end
 end
 
---- Определяет тип упаковки по подтверждённым полям созданного объекта.
+--- Определяет тип упаковки по имени файла/типу товара.
+local function detectPackageFromText(value)
+    local lower = string.lower(tostring(value or ""))
+    -- Только имя файла: каталог "objects/pallets/" не должен превращать мешок в паллету.
+    lower = string.match(lower, "([^/]+)$") or lower
+    if lower:find("bigbag", 1, true) ~= nil then return "bigbag" end
+    if lower:find("pallet", 1, true) ~= nil then return "pallet" end
+    if lower:find("sack", 1, true) ~= nil or lower:find("bag", 1, true) ~= nil then return "bag" end
+    return "piece"
+end
+
 local function detectPackageType(object)
     local text = tostring(object ~= nil and object.typeName or "")
         .. " " .. tostring(object ~= nil and object.configFileName or "")
-    local lower = string.lower(text)
-    if lower:find("bigbag", 1, true) ~= nil then return "bigbag" end
-    if lower:find("pallet", 1, true) ~= nil then return "pallet" end
-    if lower:find("bag", 1, true) ~= nil then return "bag" end
-    return "piece"
+    return detectPackageFromText(text)
+end
+
+--- Количество купленных единиц из конфигурации покупки FS25.
+local function getLoadQuantity(loadData)
+    local configs = loadData ~= nil and (loadData.configurations or loadData.boughtConfigurations) or nil
+    if configs == nil then
+        return nil
+    end
+    local amount = tonumber(configs["multipleItemPurchaseAmount"] or configs.multipleItemPurchaseAmount)
+    if amount == nil or amount <= 0 then
+        return nil
+    end
+    return math.floor(amount)
 end
 
 --- Вызывается при фактическом создании объектов в рамках активного заказа.
 -- Не завершает заказ сразу: в одном открытом каталоге игрок может купить
 -- несколько позиций, поэтому доказательства накапливаются до закрытия каталога.
-function FarmShopPhone:onOrderObjectsCreated(objects)
+function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     if not self.orderActive or self.orderSettled then
         return
     end
 
+    local quantity = getLoadQuantity(loadData)
+    local sourceFile = loadData ~= nil and loadData.storeItem ~= nil
+        and loadData.storeItem.xmlFilename or nil
+    local storeName = loadData ~= nil and loadData.storeItem ~= nil
+        and (loadData.storeItem.name or loadData.storeItem.title) or nil
+    print(string.format("[FarmShopPhone][Purchase] Load data: file=%s qty=%s",
+        tostring(sourceFile), tostring(quantity)))
+
     local count = 0
     local batchItems = {}
+    local itemAdded = false
     for _, object in ipairs(objects) do
         if object ~= nil then
             count = count + 1
@@ -245,11 +273,19 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
             if itemName == nil and object.typeName ~= nil then
                 itemName = object.typeName
             end
-            if itemName ~= nil then
-                local item = { name = itemName, package = detectPackageType(object) }
+            if itemName == nil then
+                itemName = storeName
+            end
+            if itemName ~= nil and (quantity == nil or not itemAdded) then
+                local package = detectPackageFromText(sourceFile)
+                if package == "piece" then
+                    package = detectPackageType(object)
+                end
+                local item = { name = itemName, package = package, count = quantity or 1 }
                 self.evidenceItems = self.evidenceItems or {}
                 table.insert(self.evidenceItems, item)
                 table.insert(batchItems, item)
+                itemAdded = true
             end
         end
     end
@@ -259,7 +295,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
 
     -- Объекты одной покупки могут прийти несколькими вызовами: attaching
     -- к уже открытому финансовому snapshot, а не создавать новую запись.
-    self:attachPurchaseObjects(batchItems, count)
+    self:attachPurchaseObjects(batchItems, quantity or count)
 
     self.evidenceObjects = self.evidenceObjects + count
     FarmShopPhone.purchaseConfirmed = true

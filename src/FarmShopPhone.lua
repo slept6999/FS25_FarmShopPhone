@@ -680,7 +680,7 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
                 groups[name] = { name = name, count = 0, package = package }
                 table.insert(order, name)
             end
-            groups[name].count = groups[name].count + 1
+            groups[name].count = groups[name].count + math.max(1, math.floor(tonumber(item.count) or 1))
             if package ~= "piece" then
                 groups[name].package = package
             end
