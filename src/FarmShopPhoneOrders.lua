@@ -261,14 +261,27 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         self.purchaseSnapshots = self.purchaseSnapshots or {}
         local snap = self.purchaseSnapshots[#self.purchaseSnapshots]
         if snap ~= nil and quantity ~= nil then
-            for _, item in ipairs(snap.items or {}) do
+            local first = nil
+            for i = #(snap.items or {}), 1, -1 do
+                local item = snap.items[i]
                 local itemFile = string.lower(tostring(item.sourceFile or ""))
                 if itemFile == base then
-                    item.count = quantity
-                    print(string.format("[FarmShopPhone][Purchase] MIP qty applied: %s -> %d",
-                        base, quantity))
-                    break
+                    first = item
+                    if i > 1 then
+                        table.remove(snap.items, i)
+                        for j = #(self.evidenceItems or {}), 1, -1 do
+                            if self.evidenceItems[j] == item then
+                                table.remove(self.evidenceItems, j)
+                                break
+                            end
+                        end
+                    end
                 end
+            end
+            if first ~= nil then
+                first.count = quantity
+                print(string.format("[FarmShopPhone][Purchase] MIP qty applied: %s -> %d",
+                    base, quantity))
             end
         end
         return
@@ -298,25 +311,29 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                 itemName = storeName
             end
             if itemName ~= nil and (quantity == nil or not itemAdded) then
-                local duplicate = false
-                local existingList = batchItems
-                self.purchaseSnapshots = self.purchaseSnapshots or {}
-                local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
-                if openSnap ~= nil and not openSnap.closed then
-                    existingList = openSnap.items or {}
+                local package = detectPackageFromText(sourceFile)
+                if package == "piece" then
+                    package = detectPackageType(object)
                 end
-                for _, existing in ipairs(existingList) do
-                    if existing.name == itemName
-                            and tostring(existing.sourceFile) == tostring(sourceFile) then
-                        duplicate = true
-                        break
+                -- Паллетный спавнер может загружать один и тот же файл несколько раз.
+                -- Мешки без MIP — это реальные отдельные единицы, их не схлопываем.
+                local duplicate = false
+                if package == "pallet" then
+                    local existingList = batchItems
+                    self.purchaseSnapshots = self.purchaseSnapshots or {}
+                    local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
+                    if openSnap ~= nil and not openSnap.closed then
+                        existingList = openSnap.items or {}
+                    end
+                    for _, existing in ipairs(existingList) do
+                        if existing.name == itemName
+                                and tostring(existing.sourceFile) == tostring(sourceFile) then
+                            duplicate = true
+                            break
+                        end
                     end
                 end
                 if not duplicate then
-                    local package = detectPackageFromText(sourceFile)
-                    if package == "piece" then
-                        package = detectPackageType(object)
-                    end
                     local item = {
                         name = itemName, package = package,
                         count = quantity or 1, sourceFile = sourceFile
