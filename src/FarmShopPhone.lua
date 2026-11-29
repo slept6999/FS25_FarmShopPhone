@@ -570,7 +570,14 @@ function FarmShopPhone:openPurchaseSnapshot(price)
     local last = self.purchaseSnapshots[#self.purchaseSnapshots]
     if last ~= nil and not last.closed then
         if not last.hasObjects then
+            -- Списание пришло раньше объектов: накапливаем цену в открытой покупке.
             last.purchaseAmount = (last.purchaseAmount or 0) + (price or 0)
+            return last
+        end
+        if (last.purchaseAmount or 0) <= 0 then
+            -- Объекты пришли раньше списания (FS25 pallet buying): цена относится к ним.
+            last.purchaseAmount = price or 0
+            last.closed = true
             return last
         end
         last.closed = true
