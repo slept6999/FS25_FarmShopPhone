@@ -253,6 +253,27 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     print(string.format("[FarmShopPhone][Purchase] Load data: file=%s qty=%s",
         tostring(sourceFile), tostring(quantity)))
 
+    local lowerFile = string.lower(tostring(sourceFile or ""))
+    if lowerFile:find("_mip%.xml", 1, false) ~= nil then
+        -- Служебный объект MultipleItemPurchase: сам товар уже создан отдельными
+        -- загрузками. берём только количество и не добавляем вторую позицию.
+        local base = lowerFile:gsub("_mip%.xml$", ".xml")
+        self.purchaseSnapshots = self.purchaseSnapshots or {}
+        local snap = self.purchaseSnapshots[#self.purchaseSnapshots]
+        if snap ~= nil and quantity ~= nil then
+            for _, item in ipairs(snap.items or {}) do
+                local itemFile = string.lower(tostring(item.sourceFile or ""))
+                if itemFile == base then
+                    item.count = quantity
+                    print(string.format("[FarmShopPhone][Purchase] MIP qty applied: %s -> %d",
+                        base, quantity))
+                    break
+                end
+            end
+        end
+        return
+    end
+
     local count = 0
     local batchItems = {}
     local itemAdded = false
@@ -277,15 +298,34 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                 itemName = storeName
             end
             if itemName ~= nil and (quantity == nil or not itemAdded) then
-                local package = detectPackageFromText(sourceFile)
-                if package == "piece" then
-                    package = detectPackageType(object)
+                local duplicate = false
+                local existingList = batchItems
+                self.purchaseSnapshots = self.purchaseSnapshots or {}
+                local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
+                if openSnap ~= nil and not openSnap.closed then
+                    existingList = openSnap.items or {}
                 end
-                local item = { name = itemName, package = package, count = quantity or 1 }
-                self.evidenceItems = self.evidenceItems or {}
-                table.insert(self.evidenceItems, item)
-                table.insert(batchItems, item)
-                itemAdded = true
+                for _, existing in ipairs(existingList) do
+                    if existing.name == itemName
+                            and tostring(existing.sourceFile) == tostring(sourceFile) then
+                        duplicate = true
+                        break
+                    end
+                end
+                if not duplicate then
+                    local package = detectPackageFromText(sourceFile)
+                    if package == "piece" then
+                        package = detectPackageType(object)
+                    end
+                    local item = {
+                        name = itemName, package = package,
+                        count = quantity or 1, sourceFile = sourceFile
+                    }
+                    self.evidenceItems = self.evidenceItems or {}
+                    table.insert(self.evidenceItems, item)
+                    table.insert(batchItems, item)
+                    itemAdded = true
+                end
             end
         end
     end
