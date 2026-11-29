@@ -257,26 +257,9 @@ function FarmShopPhone:onOrderObjectsCreated(objects)
         return
     end
 
-    -- Цена конкретной покупки: дельта баланса с момента предыдущей покупки.
-    -- Плата за звонок уже списана до заказа, плата за доставку — после закрытия каталога.
-    local balanceNow = self:getCurrentFarmBalance()
-    if self.lastPurchaseBalance == nil then
-        self.lastPurchaseBalance = self.orderBalanceBefore or balanceNow
-    end
-    local purchaseAmount = 0
-    if balanceNow ~= nil and self.lastPurchaseBalance ~= nil then
-        purchaseAmount = math.max(0, self.lastPurchaseBalance - balanceNow)
-    end
-    self.lastPurchaseBalance = balanceNow
-
-    local year, month, day, hour, minute = self:getCurrentGameTime()
-    self.purchaseSnapshots = self.purchaseSnapshots or {}
-    table.insert(self.purchaseSnapshots, {
-        items = batchItems,
-        purchaseAmount = purchaseAmount,
-        objectsCount = count,
-        time = { year, month, day, hour, minute }
-    })
+    -- Объекты одной покупки могут прийти несколькими вызовами: attaching
+    -- к уже открытому финансовому snapshot, а не создавать новую запись.
+    self:attachPurchaseObjects(batchItems, count)
 
     self.evidenceObjects = self.evidenceObjects + count
     FarmShopPhone.purchaseConfirmed = true
@@ -379,7 +362,9 @@ function FarmShopPhone:finalizeOrderSuccess()
         FarmShopPhone:splitFeesAcrossSnapshots(snapshots,
             FarmShopPhone.deliveryTotalCharges or 0, self.callFeeAmount or 0)
         for _, snapshot in ipairs(snapshots) do
-            FarmShopPhone:addPurchaseHistoryEntry(snapshot)
+            if (snapshot.purchaseAmount or 0) > 0 or #(snapshot.items or {}) > 0 then
+                FarmShopPhone:addPurchaseHistoryEntry(snapshot)
+            end
         end
     else
         FarmShopPhone:addPurchaseHistoryEntry()
@@ -482,9 +467,6 @@ function FarmShopPhone:handleFinanceStats(amount, statType)
     if not self.orderActive or self.orderSettled then
         return
     end
-    if self.fulfillment ~= "delivery" then
-        return
-    end
     if amount == nil or amount >= 0 then
         return
     end
@@ -502,10 +484,16 @@ function FarmShopPhone:handleFinanceStats(amount, statType)
         return
     end
 
-    -- Дубли одного события намеренно не отсекаются: две одинаковые покупки — это два товара.
-    self.evidenceSpent = self.evidenceSpent + (-amount)
-    if g_currentMission ~= nil and g_currentMission.getFarmId ~= nil then
-        FarmShopPhone.deliveryFarmId = g_currentMission:getFarmId()
+    local price = -amount
+    self:openPurchaseSnapshot(price)
+    print(string.format("[FarmShopPhone][Purchase] Finance snapshot: %.2f (statType=%s, mode=%s)",
+        price, tostring(statType), tostring(self.fulfillment)))
+
+    if self.fulfillment == "delivery" then
+        self.evidenceSpent = self.evidenceSpent + price
+        if g_currentMission ~= nil and g_currentMission.getFarmId ~= nil then
+            FarmShopPhone.deliveryFarmId = g_currentMission:getFarmId()
+        end
     end
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_PENDING)
 end

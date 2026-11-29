@@ -562,6 +562,58 @@ function FarmShopPhone:abortOrder(reason)
     self:resetOrderContext()
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.CANCELLED
 end
+--- Открывает snapshot покупки на финансовое событие.
+-- Если предыдущий snapshot ещё ждёт свои объекты — дописываем цену туда,
+-- чтобы одна транзакция с несколькими списаниями дала одну запись.
+function FarmShopPhone:openPurchaseSnapshot(price)
+    self.purchaseSnapshots = self.purchaseSnapshots or {}
+    local last = self.purchaseSnapshots[#self.purchaseSnapshots]
+    if last ~= nil and not last.closed then
+        if not last.hasObjects then
+            last.purchaseAmount = (last.purchaseAmount or 0) + (price or 0)
+            return last
+        end
+        last.closed = true
+    end
+    local snap = {
+        items = {},
+        purchaseAmount = price or 0,
+        objectsCount = 0,
+        time = { self:getCurrentGameTime() },
+        hasObjects = false,
+        closed = false
+    }
+    table.insert(self.purchaseSnapshots, snap)
+    return snap
+end
+
+--- Привязывает созданные объекты к открытой покупке, а не создаёт новую запись.
+function FarmShopPhone:attachPurchaseObjects(items, count)
+    self.purchaseSnapshots = self.purchaseSnapshots or {}
+    local snap = nil
+    for i = #self.purchaseSnapshots, 1, -1 do
+        local candidate = self.purchaseSnapshots[i]
+        if not candidate.closed then
+            snap = candidate
+            break
+        end
+    end
+    if snap == nil then
+        -- Финансовое событие не пришло: создаём резервный snapshot по объектам.
+        snap = {
+            items = {}, purchaseAmount = 0, objectsCount = 0,
+            time = { self:getCurrentGameTime() }, hasObjects = false, closed = false, fallback = true
+        }
+        table.insert(self.purchaseSnapshots, snap)
+    end
+    for _, item in ipairs(items or {}) do
+        table.insert(snap.items, item)
+    end
+    snap.objectsCount = (snap.objectsCount or 0) + (count or 0)
+    snap.hasObjects = true
+    return snap
+end
+
 --- Распределяет комиссию доставки пропорционально сумме покупок.
 -- Плата за звонок относится к звонку и пишется только в первую запись.
 function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
