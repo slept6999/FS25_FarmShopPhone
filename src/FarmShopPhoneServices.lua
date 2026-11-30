@@ -58,66 +58,71 @@ function FarmShopPhoneServices.plan(ctx)
         return true
     end
 
+    -- Стратегия: максимизируем заполнение ближайшего кольца (ring 1, ~4.5м)
+    -- перед переходом к дальним кольцам. 4-5 палет ≈ 5-6м.
+    -- Ring 1 заполняем полностью по земле, затем сткуем слоями вверх.
+    -- Ring 2/3 используем только если ring 1 + слои исчерпаны.
+
     local points = {}
-    local basePositions = {}
-    for ring, radius in ipairs(radii) do
-        local count = slots[ring] or 8
-        for i = 1, count do
-            local angle = (2 * math.pi * (i - 1)) / count + (ring - 1) * 0.35
-            local cosA, sinA = math.cos(angle), math.sin(angle)
-            local dx = dirX * cosA + perpX * sinA
-            local dz = dirZ * cosA + perpZ * sinA
-            local x = player.x + dx * radius
-            local y = player.y or 0
-            local z = player.z + dz * radius
-            basePositions[#basePositions + 1] = { x = x, y = y, z = z, dx = dx, dz = dz }
-            if isFree(x, y, z) then
-                points[#points + 1] = {
-                    x = x,
-                    y = y,
-                    z = z,
-                    dx = dx,
-                    dz = dz,
-                    rotX = 0,
-                    rotY = 0,
-                    rotZ = 0
-                }
+    local ring1Bases = {}  -- позиции ring 1 для стэкинга
+    local maxLayers = layout.maxLayers or 4
+    local layerHeight = layout.layerHeight
+        or (ctx.items ~= nil and ctx.items[1] ~= nil and ctx.items[1].size ~= nil and ctx.items[1].size.h) or 1.2
+
+    -- Считаем нужное количество палет
+    local needed = 0
+    for _, item in ipairs(ctx.items or {}) do
+        needed = needed + math.max(1, math.floor(tonumber(item.count) or 1))
+    end
+
+    -- Ring 1 (ближайшее, ~4.5м) — заполняем по земле
+    local ring1Radius = radii[1] or 4.5
+    local ring1Slots = slots[1] or 8
+    for i = 1, ring1Slots do
+        if #points >= needed then break end
+        local angle = (2 * math.pi * (i - 1)) / ring1Slots
+        local cosA, sinA = math.cos(angle), math.sin(angle)
+        local dx = dirX * cosA + perpX * sinA
+        local dz = dirZ * cosA + perpZ * sinA
+        local x = player.x + dx * ring1Radius
+        local y = player.y or 0
+        local z = player.z + dz * ring1Radius
+        ring1Bases[#ring1Bases + 1] = { x = x, y = y, z = z, dx = dx, dz = dz }
+        if isFree(x, y, z) then
+            points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0 }
+        end
+    end
+
+    -- Стэкинг на ring 1: слои 1..maxLayers (над землёй)
+    for layer = 1, maxLayers do
+        if #points >= needed then break end
+        for _, base in ipairs(ring1Bases) do
+            if #points >= needed then break end
+            local y = base.y + layer * layerHeight
+            if isFree(base.x, y, base.z) then
+                points[#points + 1] = { x = base.x, y = y, z = base.z, dx = base.dx, dz = base.dz, rotX = 0, rotY = 0, rotZ = 0 }
             end
         end
     end
 
-    -- Если земли не хватило, складываем груз слоями на уже определённые точки.
-    local needed = 0
-    local firstItem = nil
-    for _, item in ipairs(ctx.items or {}) do
-        if firstItem == nil then firstItem = item end
-        needed = needed + math.max(1, math.floor(tonumber(item.count) or 1))
-    end
-    if needed > #points then
-        local maxLayers = layout.maxLayers or 4
-        local layerHeight = layout.layerHeight
-            or (firstItem ~= nil and firstItem.size ~= nil and firstItem.size.h) or 1.2
-        for layer = 1, maxLayers do
-            for _, base in ipairs(basePositions) do
-                if #points >= needed then
-                    break
+    -- Ring 2 и далее (7м, 9.5м...) — только если всё ещё нужно
+    if #points < needed then
+        for ring = 2, #radii do
+            if #points >= needed then break end
+            local radius = radii[ring]
+            local count = slots[ring] or 8
+            for i = 1, count do
+                if #points >= needed then break end
+                local angle = (2 * math.pi * (i - 1)) / count + (ring - 1) * 0.35
+                local cosA, sinA = math.cos(angle), math.sin(angle)
+                local dx = dirX * cosA + perpX * sinA
+                local dz = dirZ * cosA + perpZ * sinA
+                local x = player.x + dx * radius
+                local y = player.y or 0
+                local z = player.z + dz * radius
+                if isFree(x, y, z) then
+                    points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0 }
                 end
-                local y = base.y + layer * layerHeight
-                if isFree(base.x, y, base.z) then
-                    points[#points + 1] = {
-                        x = base.x,
-                        y = y,
-                        z = base.z,
-                        dx = base.dx,
-                        dz = base.dz,
-                        rotX = 0,
-                        rotY = 0,
-                        rotZ = 0
-                    }
-                end
-            end
-            if #points >= needed then
-                break
             end
         end
     end

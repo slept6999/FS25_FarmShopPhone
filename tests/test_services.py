@@ -92,12 +92,14 @@ class TestPlacementPlan(unittest.TestCase):
                 fulfillment="delivery",
                 player={x=10,y=0,z=20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1},
                 items={{size={w=2,h=1,l=2},count=4}},
-                layout={radii={4,7}, slots={4,6}}
+                layout={radii={4,7}, slots={4,6}, maxLayers=1}
             }
             plan = FarmShopPhoneServices.plan(ctx)
         """)
         self.assertEqual(self.lua.eval("plan.mode"), "delivery")
-        self.assertEqual(self.lua.eval("#plan.points"), 10)
+        # New strategy: ring 1 (4 slots) filled first, no stacking (maxLayers=1)
+        # so only 4 points on ring 1 ground
+        self.assertEqual(self.lua.eval("#plan.points"), 4)
         self.assertGreater(self.lua.eval("plan.points[1].x"), self.lua.eval("ctx.player.x"))
 
 
