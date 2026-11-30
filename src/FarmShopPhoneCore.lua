@@ -131,3 +131,19 @@ function FarmShopPhone:notifyDeliveryError(key)
         FarmShopPhone:getText(key), nil, GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
 end
 
+--- Общая функция получения высоты рельефа для доставки.
+-- Возвращает nil для невалидной координаты.
+function FarmShopPhone.deliveryTerrainHeight(x, z)
+    local node = g_currentMission ~= nil and g_currentMission.terrainRootNode or g_terrainNode
+    if node == nil then
+        return nil
+    end
+
+    local ok, height = pcall(getTerrainHeightAtWorldPos, node, x, 0, z)
+    if not ok or height == nil or height < -1000 then
+        return nil
+    end
+
+    return height
+end
+

@@ -27,7 +27,44 @@ end
 local DEFAULT_RADII = { 4.5, 7.0, 9.5 }
 local DEFAULT_SLOTS = { 8, 14, 20 }
 
+--- Вычисляет максимальную высоту товара в заказе.
+local function computeMaxItemHeight(items)
+    local maxH = 1.2
+    for _, item in ipairs(items or {}) do
+        local size = item.size
+        if size ~= nil then
+            local h = size.h or size.height or size.y or 1.2
+            if h > maxH then maxH = h end
+        end
+    end
+    return maxH
+end
+
+--- Проверяет, свободна ли позиция с учётом 3D габаритов.
+-- occupied: точки с полями x,y,z, size={width,height,length}
+-- clearance применяется только горизонтально (X/Z), вертикально не влияет
+local function isFree3D(x, y, z, size, occupied, clearance)
+    local hw, hh, hl = (size.width or 1) * 0.5, (size.height or 1) * 0.5, (size.length or 1) * 0.5
+    local clr = clearance or 0
+    for _, point in ipairs(occupied or {}) do
+        local px, py, pz = point.x or 0, point.y or 0, point.z or 0
+        local phw = (point.size and point.size.width or 1) * 0.5
+        local phh = (point.size and point.size.height or 1) * 0.5
+        local phl = (point.size and point.size.length or 1) * 0.5
+        local dx = math.abs(x - px)
+        local dy = math.abs(y - py)
+        local dz = math.abs(z - pz)
+        if dx <= hw + phw + clr
+           and dy <= hh + phh  -- вертикально clearance НЕ добавляем
+           and dz <= hl + phl + clr then
+            return false
+        end
+    end
+    return true
+end
+
 --- Чистый planner: строит точки размещения, не меняя состояние игры.
+--- @param ctx table {player={x,y,z,dirX,dirZ,dirPerpX,dirPerpZ}, items, layout, occupied, clearance, terrainHeightFn}
 --- @return table plan {mode="pickup"|"delivery", points={...}}
 function FarmShopPhoneServices.plan(ctx)
     if ctx == nil or ctx.fulfillment ~= "delivery" or ctx.player == nil then
@@ -42,38 +79,32 @@ function FarmShopPhoneServices.plan(ctx)
     local layout = ctx.layout or {}
     local radii = layout.radii or DEFAULT_RADII
     local slots = layout.slots or DEFAULT_SLOTS
-
     local occupied = ctx.occupied or {}
     local clearance = ctx.clearance or 0
+    local terrainHeightFn = ctx.terrainHeightFn
 
-    local function isFree(x, y, z)
-        for _, point in ipairs(occupied) do
-            local dx = x - (point.x or 0)
-            local dy = y - (point.y or 0)
-            local dz = z - (point.z or 0)
-            if (dx * dx + dy * dy + dz * dz) ^ 0.5 <= clearance then
-                return false
-            end
+    -- Размер для проверки коллизий (берём максимальный по заказу)
+    local maxSize = { width = 1, height = 1, length = 1 }
+    for _, item in ipairs(ctx.items or {}) do
+        local size = item.size
+        if size ~= nil then
+            maxSize.width = math.max(maxSize.width, size.width or size.w or 1)
+            maxSize.height = math.max(maxSize.height, size.height or size.h or size.y or 1)
+            maxSize.length = math.max(maxSize.length, size.length or size.l or 1)
         end
-        return true
     end
 
-    -- Стратегия: максимизируем заполнение ближайшего кольца (ring 1, ~4.5м)
-    -- перед переходом к дальним кольцам. 4-5 палет ≈ 5-6м.
-    -- Ring 1 заполняем полностью по земле, затем сткуем слоями вверх.
-    -- Ring 2/3 используем только если ring 1 + слои исчерпаны.
-
-    local points = {}
-    local ring1Bases = {}  -- позиции ring 1 для стэкинга
     local maxLayers = layout.maxLayers or 4
-    local layerHeight = layout.layerHeight
-        or (ctx.items ~= nil and ctx.items[1] ~= nil and ctx.items[1].size ~= nil and ctx.items[1].size.h) or 1.2
+    local layerHeight = layout.layerHeight or computeMaxItemHeight(ctx.items)
 
     -- Считаем нужное количество палет
     local needed = 0
     for _, item in ipairs(ctx.items or {}) do
         needed = needed + math.max(1, math.floor(tonumber(item.count) or 1))
     end
+
+    local points = {}
+    local ring1Bases = {}  -- позиции ring 1 для стэкинга (включая terrain Y)
 
     -- Ring 1 (ближайшее, ~4.5м) — заполняем по земле
     local ring1Radius = radii[1] or 4.5
@@ -85,22 +116,44 @@ function FarmShopPhoneServices.plan(ctx)
         local dx = dirX * cosA + perpX * sinA
         local dz = dirZ * cosA + perpZ * sinA
         local x = player.x + dx * ring1Radius
-        local y = player.y or 0
         local z = player.z + dz * ring1Radius
+        local y = (terrainHeightFn ~= nil and terrainHeightFn(x, z)) or player.y or 0
         ring1Bases[#ring1Bases + 1] = { x = x, y = y, z = z, dx = dx, dz = dz }
-        if isFree(x, y, z) then
-            points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0 }
+        if isFree3D(x, y, z, maxSize, occupied, clearance) then
+            points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize }
         end
     end
 
     -- Стэкинг на ring 1: слои 1..maxLayers (над землёй)
+    -- Проверяем опору: под верхним слоем должна быть точка из points ИЛИ occupied
     for layer = 1, maxLayers do
         if #points >= needed then break end
         for _, base in ipairs(ring1Bases) do
             if #points >= needed then break end
             local y = base.y + layer * layerHeight
-            if isFree(base.x, y, base.z) then
-                points[#points + 1] = { x = base.x, y = y, z = base.z, dx = base.dx, dz = base.dz, rotX = 0, rotY = 0, rotZ = 0 }
+            -- Проверка вертикальной опоры: есть ли точка на слое ниже на тех же x,z
+            local hasSupport = false
+            local supportY = base.y + (layer - 1) * layerHeight
+            -- Сначала ищем в сгенерированных points
+            for _, p in ipairs(points) do
+                if math.abs(p.x - base.x) < 0.01 and math.abs(p.z - base.z) < 0.01
+                   and math.abs(p.y - supportY) < 0.01 then
+                    hasSupport = true
+                    break
+                end
+            end
+            -- Если не нашли в points, ищем в occupied (существующие объекты тоже дают опору)
+            if not hasSupport then
+                for _, p in ipairs(occupied) do
+                    if math.abs(p.x - base.x) < 0.01 and math.abs(p.z - base.z) < 0.01
+                       and math.abs(p.y - supportY) < 0.01 then
+                        hasSupport = true
+                        break
+                    end
+                end
+            end
+            if hasSupport and isFree3D(base.x, y, base.z, maxSize, occupied, clearance) then
+                points[#points + 1] = { x = base.x, y = y, z = base.z, dx = base.dx, dz = base.dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize }
             end
         end
     end
@@ -118,10 +171,10 @@ function FarmShopPhoneServices.plan(ctx)
                 local dx = dirX * cosA + perpX * sinA
                 local dz = dirZ * cosA + perpZ * sinA
                 local x = player.x + dx * radius
-                local y = player.y or 0
                 local z = player.z + dz * radius
-                if isFree(x, y, z) then
-                    points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0 }
+                local y = (terrainHeightFn ~= nil and terrainHeightFn(x, z)) or player.y or 0
+                if isFree3D(x, y, z, maxSize, occupied, clearance) then
+                    points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize }
                 end
             end
         end

@@ -5,21 +5,6 @@ local function getText(name)
     return g_i18n:getText(name)
 end
 
---- Высота рельефа в точке. Возвращает nil для невалидной координаты.
-local function deliveryTerrainHeight(x, z)
-    local node = g_currentMission ~= nil and g_currentMission.terrainRootNode or g_terrainNode
-    if node == nil then
-        return nil
-    end
-
-    local ok, height = pcall(getTerrainHeightAtWorldPos, node, x, 0, z)
-    if not ok or height == nil or height < -1000 then
-        return nil
-    end
-
-    return height
-end
-
 --- Колбэк overlapBox: любое попадание считается препятствием.
 function FarmShopPhone:deliveryOverlapCallback(node)
     if node ~= nil then
@@ -75,7 +60,7 @@ function FarmShopPhone:validateDeliveryArea(point, size)
 
     local minH, maxH, centerH = math.huge, -math.huge, nil
     for i, sample in ipairs(samples) do
-        local h = deliveryTerrainHeight(sample[1], sample[2])
+        local h = FarmShopPhone.deliveryTerrainHeight(sample[1], sample[2])
         if h == nil then
             self:logValidation("candidate " .. i .. ": invalid terrain height")
             return false, "FSP_DELIVERY_WATER", 0, 0
@@ -254,7 +239,7 @@ function FarmShopPhone:findSafeDeliveryLocation(origX, origY, origZ, origRot, si
     for i, offset in ipairs(offsets) do
         local x = origX + offset[1]
         local z = origZ + offset[2]
-        local y = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, x, 0, z)
+        local y = FarmShopPhone.deliveryTerrainHeight(x, z)
 
         local safe, reason = self:isDeliveryLocationSafe(x, y, z, size)
         if safe then

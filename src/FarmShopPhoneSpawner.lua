@@ -1,23 +1,6 @@
 ﻿-- FarmShopPhoneSpawner.lua — модуль FS25 Farm Shop Phone.
 -- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
 
---- Высота рельефа в точке. Возвращает nil для невалидной координаты.
-local function deliveryTerrainHeight(x, z)
-    local node = g_currentMission ~= nil and g_currentMission.terrainRootNode or g_terrainNode
-    if node == nil then
-        return nil
-    end
-
-    local ok, height = pcall(getTerrainHeightAtWorldPos, node, x, 0, z)
-    if not ok or height == nil or height < -1000 then
-        return nil
-    end
-
-    return height
-end
-
-
---- Кольца вокруг точки доставки: 8 + 14 + 20 позиций, радиусы 4.5/7/9.5 м.
 local RING_SPAWN = {
     radii = { 4.5, 7.0, 9.5 },
     slots = { 8, 14, 20 }
@@ -73,7 +56,7 @@ function FarmShopPhone:buildRingSpawnPlaces(basePlace, target, maxPlaces)
             place.startNode = self.deliveryOriginNode
             place.startX = target[1] + dx * radius
             place.startZ = target[3] + dz * radius
-            place.startY = deliveryTerrainHeight(place.startX, place.startZ) or target[2]
+            place.startY = FarmShopPhone.deliveryTerrainHeight(place.startX, place.startZ) or target[2]
             place.dirX, place.dirY, place.dirZ = dx, 0, dz
             place.dirPerpX, place.dirPerpY, place.dirPerpZ = -dz, 0, dx
             if target.rotX ~= nil then
