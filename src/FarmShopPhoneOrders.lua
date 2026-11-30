@@ -261,20 +261,14 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         return
     end
 
-    -- Паллетный спавнер загружает те же объекты с spawnEmpty=true — это не новые
-    -- покупки, а размещение уже купленного товара. Не дублируем их в истории.
-    local params = loadData ~= nil and loadData.customParameters or nil
-    if params ~= nil and params.spawnEmpty == true then
-        return
-    end
-
     local quantity = getLoadQuantity(loadData)
     local sourceFile = loadData ~= nil and loadData.storeItem ~= nil
         and loadData.storeItem.xmlFilename or nil
     local storeName = loadData ~= nil and loadData.storeItem ~= nil
         and (loadData.storeItem.name or loadData.storeItem.title) or nil
-    print(string.format("[FarmShopPhone][Purchase] Load data: file=%s qty=%s",
-        tostring(sourceFile), tostring(quantity)))
+    local params = loadData ~= nil and loadData.customParameters or nil
+    print(string.format("[FarmShopPhone][Purchase] Load data: file=%s qty=%s spawnEmpty=%s",
+        tostring(sourceFile), tostring(quantity), tostring(params ~= nil and params.spawnEmpty)))
 
     local lowerFile = string.lower(tostring(sourceFile or ""))
     if lowerFile:find("_mip%.xml", 1, false) ~= nil then

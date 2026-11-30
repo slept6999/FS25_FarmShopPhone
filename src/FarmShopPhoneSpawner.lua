@@ -76,11 +76,14 @@ local RING_SPAWN = {
 local function cloneSpawnPlace(source)
     local place = {}
     for key, value in pairs(source or {}) do
-        -- Узлы исходной площадки относятся к магазину: копируем только геометрию.
-        if type(value) ~= "table" and key ~= "startNode" and key ~= "endNode" then
+        -- Узлы исходной площадки относятся к магазину, остальные поля копируем.
+        if key ~= "startNode" and key ~= "endNode" then
             place[key] = value
         end
     end
+    if place.rotX == nil then place.rotX = 0 end
+    if place.rotY == nil then place.rotY = 0 end
+    if place.rotZ == nil then place.rotZ = 0 end
     return place
 end
 
@@ -255,6 +258,11 @@ function FarmShopPhone:applyPalletSpawnPlaces(placeable, target)
     if #ringPlaces == 0 then
         return false
     end
+    local keys = {}
+    for key, value in pairs(base) do
+        table.insert(keys, key .. "=" .. type(value))
+    end
+    print("[FarmShopPhone][Delivery] Base place keys: " .. table.concat(keys, ", "))
 
     self.palletSpawnBackup = { placeable = placeable, places = {} }
     for _, place in ipairs(originalPlaces) do
