@@ -172,7 +172,7 @@ class TestShopFacade(unittest.TestCase):
                 fulfillment="delivery",
                 player={x=10,y=0,z=20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1},
                 items={{size={w=2,h=1,l=2},count=1}},
-                layout={radii={4}, slots={1}},
+                layout={radii={4}, slots={1}, maxLayers=0},
                 occupied={{x=14,y=0,z=20}},
                 clearance=1.0
             }
@@ -436,6 +436,44 @@ class TestLegacyRemoval(unittest.TestCase):
         self.assertTrue(self.lua.eval("hasNode"))
         self.assertNotEqual(self.lua.eval("x1"), self.lua.eval("x2"))
         self.assertNotEqual(self.lua.eval("z1"), self.lua.eval("z2"))
+
+
+class TestStackedPlacement(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+
+    def test_plan_stacks_when_ground_is_occupied(self):
+        self.lua.execute("""
+            ctx = {
+                fulfillment="delivery",
+                player={x=10,y=0,z=20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1},
+                items={{size={w=2,h=1.2,l=2},count=2}},
+                layout={radii={4},slots={1},maxLayers=2,layerHeight=1.2},
+                occupied={{x=14,y=0,z=20}},
+                clearance=1.0
+            }
+            plan = FarmShopPhoneServices.plan(ctx)
+        """)
+        self.assertEqual(self.lua.eval("#plan.points"), 2)
+        self.assertEqual(self.lua.eval("plan.points[1].y"), 1.2)
+        self.assertEqual(self.lua.eval("plan.points[2].y"), 2.4)
+        self.assertEqual(self.lua.eval("plan.points[1].x"), self.lua.eval("plan.points[2].x"))
+
+    def test_occupancy_distinguishes_layers(self):
+        self.lua.execute("""
+            FarmShopPhoneServices.Occupancy.add({{x=14,y=0,z=20}})
+            ctx = {
+                fulfillment="delivery",
+                player={x=10,y=0,z=20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1},
+                items={{size={w=2,h=1.2,l=2},count=1}},
+                layout={radii={4},slots={1},maxLayers=1,layerHeight=1.2},
+                occupied=FarmShopPhoneServices.Occupancy.snapshot(),
+                clearance=1.0
+            }
+            plan = FarmShopPhoneServices.plan(ctx)
+        """)
+        self.assertEqual(self.lua.eval("#plan.points"), 1)
+        self.assertEqual(self.lua.eval("plan.points[1].y"), 1.2)
 
 
 if __name__ == "__main__":

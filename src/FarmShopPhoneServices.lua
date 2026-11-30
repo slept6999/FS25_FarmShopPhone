@@ -46,11 +46,12 @@ function FarmShopPhoneServices.plan(ctx)
     local occupied = ctx.occupied or {}
     local clearance = ctx.clearance or 0
 
-    local function isFree(x, z)
+    local function isFree(x, y, z)
         for _, point in ipairs(occupied) do
             local dx = x - (point.x or 0)
+            local dy = y - (point.y or 0)
             local dz = z - (point.z or 0)
-            if (dx * dx + dz * dz) ^ 0.5 <= clearance then
+            if (dx * dx + dy * dy + dz * dz) ^ 0.5 <= clearance then
                 return false
             end
         end
@@ -58,6 +59,7 @@ function FarmShopPhoneServices.plan(ctx)
     end
 
     local points = {}
+    local basePositions = {}
     for ring, radius in ipairs(radii) do
         local count = slots[ring] or 8
         for i = 1, count do
@@ -66,11 +68,13 @@ function FarmShopPhoneServices.plan(ctx)
             local dx = dirX * cosA + perpX * sinA
             local dz = dirZ * cosA + perpZ * sinA
             local x = player.x + dx * radius
+            local y = player.y or 0
             local z = player.z + dz * radius
-            if isFree(x, z) then
+            basePositions[#basePositions + 1] = { x = x, y = y, z = z, dx = dx, dz = dz }
+            if isFree(x, y, z) then
                 points[#points + 1] = {
                     x = x,
-                    y = player.y or 0,
+                    y = y,
                     z = z,
                     dx = dx,
                     dz = dz,
@@ -78,6 +82,42 @@ function FarmShopPhoneServices.plan(ctx)
                     rotY = 0,
                     rotZ = 0
                 }
+            end
+        end
+    end
+
+    -- Если земли не хватило, складываем груз слоями на уже определённые точки.
+    local needed = 0
+    local firstItem = nil
+    for _, item in ipairs(ctx.items or {}) do
+        if firstItem == nil then firstItem = item end
+        needed = needed + math.max(1, math.floor(tonumber(item.count) or 1))
+    end
+    if needed > #points then
+        local maxLayers = layout.maxLayers or 4
+        local layerHeight = layout.layerHeight
+            or (firstItem ~= nil and firstItem.size ~= nil and firstItem.size.h) or 1.2
+        for layer = 1, maxLayers do
+            for _, base in ipairs(basePositions) do
+                if #points >= needed then
+                    break
+                end
+                local y = base.y + layer * layerHeight
+                if isFree(base.x, y, base.z) then
+                    points[#points + 1] = {
+                        x = base.x,
+                        y = y,
+                        z = base.z,
+                        dx = base.dx,
+                        dz = base.dz,
+                        rotX = 0,
+                        rotY = 0,
+                        rotZ = 0
+                    }
+                end
+            end
+            if #points >= needed then
+                break
             end
         end
     end
