@@ -76,6 +76,7 @@ FarmShopPhone.pendingDelivery = false
 FarmShopPhone.deliveryTotalCharges = 0
 FarmShopPhone.deliveryFarmId = nil
 FarmShopPhone.deliveryRate = 0.025
+FarmShopPhone.deliveryMinCharge = 100
 FarmShopPhone.deliveryMaxCharge = 5000
 FarmShopPhone.financeHookInstalled = false
 FarmShopPhone.purchaseHooksInstalled = false
@@ -684,22 +685,26 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
         }
         table.insert(entries, entry)
     end
-    self:splitFeesAcrossSnapshots(entries,
-        financeData and financeData.delivery or 0,
-        financeData and financeData.call or 0)
+    -- Минимальный тариф применяется один раз к ПОЛНОЙ сессии заказа,
+    -- а не отдельно к каждой строке: три мелких товара != 300 €.
+    local sessionTotal = 0
+    for _, entry in ipairs(entries) do
+        sessionTotal = sessionTotal + (entry.totalPrice or 0)
+    end
+    local sessionFee = math.floor(sessionTotal * (self.deliveryRate or 0.025) + 0.5)
+    local minFee = self.deliveryMinCharge or 100
+    local capFee = self.deliveryMaxCharge or 5000
+    if sessionFee < minFee then sessionFee = minFee end
+    if sessionFee > capFee then sessionFee = capFee end
 
-    -- Игра округляет комиссию с 15 € до 0. В истории доставка считается по ставке:
-    -- 2.5% от цены товара, не более 5000 €, даже для первой/единственной позиции.
+    local charged = financeData and financeData.delivery or 0
+    if self.fulfillment ~= "delivery" or charged <= 0 then
+        charged = (self.fulfillment == "delivery") and sessionFee or 0
+    end
+    self:splitFeesAcrossSnapshots(entries, charged,
+        financeData and financeData.call or 0)
     for _, entry in ipairs(entries) do
         entry.sessionOrderId = self.orderToken or 0
-        if self.fulfillment == "delivery" then
-            local computed = (entry.totalPrice or 0) * (self.deliveryRate or 0.025)
-            local cap = self.deliveryMaxCharge or 5000
-            if computed > cap then computed = cap end
-            if computed > (entry.deliveryFee or 0) then
-                entry.deliveryFee = computed
-            end
-        end
     end
     return entries
 end

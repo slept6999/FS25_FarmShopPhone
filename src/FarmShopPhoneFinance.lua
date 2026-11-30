@@ -26,12 +26,10 @@ end
 --- Рассчитывает комиссию за доставку от суммы покупок.
 function FarmShopPhone:computeDeliveryFee(total)
     local fee = math.floor((total or 0) * FarmShopPhone.deliveryRate + 0.5)
-    if fee > FarmShopPhone.deliveryMaxCharge then
-        fee = FarmShopPhone.deliveryMaxCharge
-    end
-    if fee < 1 then
-        fee = 0
-    end
+    local minFee = FarmShopPhone.deliveryMinCharge or 100
+    local maxFee = FarmShopPhone.deliveryMaxCharge or 5000
+    if fee < minFee then fee = minFee end
+    if fee > maxFee then fee = maxFee end
     return fee
 end
 

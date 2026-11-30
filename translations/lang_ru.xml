@@ -13,7 +13,7 @@
         <text name="FSP_UI_HINT_1" text="↑ ↓ или клик — выбрать магазин" />
         <text name="FSP_UI_HINT_2" text="A / D или ← → — способ получения" />
         <text name="FSP_UI_HINT_3" text="ENTER — открыть · ESC — закрыть" />
-        <text name="FSP_UI_FEE" text="Доплата за доставку 2,5% (макс. 5000 €)" />
+        <text name="FSP_UI_FEE" text="Доплата за доставку 2,5% (мин. 100 €, макс. 5000 €)" />
         <text name="FSP_UI_PICKUP_TINY" text="Самовывоз" />
         <text name="FSP_UI_DELIVERY_TINY" text="Доставка +2,5%" />
         <text name="FSP_DELIVERY_UNSAFE" text="Доставка невозможна: рядом нет безопасного места" />
