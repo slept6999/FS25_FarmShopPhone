@@ -328,28 +328,28 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                 itemName = storeName
             end
             if itemName ~= nil and (quantity == nil or not itemAdded) then
-                local package = detectPackageFromText(sourceFile)
-                if package == "piece" then
-                    package = detectPackageType(object)
-                end
-                -- Движок может загружать один файл несколько раз (паллеты, техника).
-                -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
-                local duplicate = false
-                if package == "piece" then
-                    local existingList = batchItems
-                    self.purchaseSnapshots = self.purchaseSnapshots or {}
-                    local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
-                    if openSnap ~= nil and not openSnap.closed then
-                        existingList = openSnap.items or {}
-                    end
-                    for _, existing in ipairs(existingList) do
-                        if existing.name == itemName
-                                and tostring(existing.sourceFile) == tostring(sourceFile) then
-                            duplicate = true
-                            break
-                        end
-                    end
-                end
+                            local package = detectPackageFromText(sourceFile)
+                            if package == "piece" then
+                                package = detectPackageType(object)
+                            end
+                            -- Движок может загружать один файл несколько раз (паллеты, техника).
+                            -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
+                            local duplicate = false
+                            if package == "piece" or package == "pallet" then
+                                local existingList = batchItems
+                                self.purchaseSnapshots = self.purchaseSnapshots or {}
+                                local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
+                                if openSnap ~= nil and not openSnap.closed then
+                                    existingList = openSnap.items or {}
+                                end
+                                for _, existing in ipairs(existingList) do
+                                    if existing.name == itemName
+                                            and tostring(existing.sourceFile) == tostring(sourceFile) then
+                                        duplicate = true
+                                        break
+                                    end
+                                end
+                            end
                 if not duplicate then
                     local item = {
                         name = itemName, package = package,
@@ -368,14 +368,19 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     end
 
     self.deliveredLoads = self.deliveredLoads or {}
-    if loadData ~= nil then
-        self.deliveredLoads[loadData] = math.max(self.deliveredLoads[loadData] or 0, quantity or count)
-    end
-    -- Объекты одной покупки могут прийти несколькими вызовами: attaching
-    -- к уже открытому финансовому snapshot, а не создавать новую запись.
-    self:attachPurchaseObjects(batchItems, quantity or count)
+        if loadData ~= nil then
+            self.deliveredLoads[loadData] = math.max(self.deliveredLoads[loadData] or 0, quantity or count)
+        end
+        -- Объекты одной покупки могут прийти несколькими вызовами: attaching
+        -- к уже открытому финансовому snapshot, а не создавать новую запись.
+        -- Используем количество уникальных предметов (batchItems), а не сырой счётчик объектов.
+        local effectiveCount = quantity or #batchItems
+        if effectiveCount <= 0 then
+            effectiveCount = count
+        end
+        self:attachPurchaseObjects(batchItems, effectiveCount)
 
-    self.evidenceObjects = self.evidenceObjects + count
+        self.evidenceObjects = self.evidenceObjects + effectiveCount
     FarmShopPhone.purchaseConfirmed = true
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_PENDING)
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_CONFIRMED)
