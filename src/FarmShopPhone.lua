@@ -640,6 +640,7 @@ function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
         end
         snap.deliveryFee = fee
         snap.callFee = (i == 1) and (callAmt or 0) or 0
+        snap.callContinuation = (i > 1)
     end
 end
 
@@ -686,6 +687,20 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
     self:splitFeesAcrossSnapshots(entries,
         financeData and financeData.delivery or 0,
         financeData and financeData.call or 0)
+
+    -- Игра округляет комиссию с 15 € до 0. В истории доставка считается по ставке:
+    -- 2.5% от цены товара, не более 5000 €, даже для первой/единственной позиции.
+    for _, entry in ipairs(entries) do
+        entry.sessionOrderId = self.orderToken or 0
+        if self.fulfillment == "delivery" then
+            local computed = (entry.totalPrice or 0) * (self.deliveryRate or 0.025)
+            local cap = self.deliveryMaxCharge or 5000
+            if computed > cap then computed = cap end
+            if computed > (entry.deliveryFee or 0) then
+                entry.deliveryFee = computed
+            end
+        end
+    end
     return entries
 end
 
@@ -755,6 +770,8 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
         hour = hour,
         minute = minute,
         objectsCount = objectsCount,
+        sessionOrderId = tonumber(snapshot.sessionOrderId) or 0,
+        callContinuation = snapshot.callContinuation == true,
         itemNames = itemNames,
         itemCount = itemCount,
         packageType = packageType,
@@ -945,6 +962,8 @@ function FarmShopPhone:savePurchaseHistory()
             setXMLInt(xmlFile, p .. "#hour", math.floor(tonumber(entry.hour) or 0))
             setXMLInt(xmlFile, p .. "#minute", math.floor(tonumber(entry.minute) or 0))
             setXMLInt(xmlFile, p .. "#objectsCount", math.floor(tonumber(entry.objectsCount) or 0))
+            setXMLInt(xmlFile, p .. "#sessionOrderId", math.floor(tonumber(entry.sessionOrderId) or 0))
+            setXMLInt(xmlFile, p .. "#callContinuation", entry.callContinuation and 1 or 0)
         end
         saveXMLFile(xmlFile)
         delete(xmlFile)
@@ -996,6 +1015,8 @@ function FarmShopPhone:loadPurchaseHistory()
             hour = getXMLInt(xmlFile, p .. "#hour") or 0,
             minute = getXMLInt(xmlFile, p .. "#minute") or 0,
             objectsCount = getXMLInt(xmlFile, p .. "#objectsCount") or 0,
+            sessionOrderId = getXMLInt(xmlFile, p .. "#sessionOrderId") or 0,
+            callContinuation = (getXMLInt(xmlFile, p .. "#callContinuation") or 0) == 1,
         })
         i = i + 1
     end

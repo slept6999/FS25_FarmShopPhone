@@ -533,6 +533,13 @@ function FarmShopPhone:drawPhone()
                         if hovered then bgR, bgG, bgB = 0.16, 0.20, 0.22 end
                         drawFilledRect(hist.innerX + 0.005, entryY, hist.innerW - 0.01,
                             rowH - 0.002, bgR, bgG, bgB, 1)
+                        if (entry.sessionOrderId or 0) > 0 then
+                            -- Тонкая полоска слева объединяет строки одной сессии звонка.
+                            local stripe = (entry.sessionOrderId % 2 == 0)
+                                and 0.16 or 0.20
+                            drawFilledRect(hist.innerX + 0.005, entryY, 0.003,
+                                rowH - 0.002, stripe, stripe + 0.16, stripe + 0.13, 1)
+                        end
 
                         -- Магазин
                         local cStore = columns[1]
@@ -590,7 +597,8 @@ function FarmShopPhone:drawPhone()
                             { col = columns[6], value = (entry.deliveryFee and entry.deliveryFee > 0)
                                 and formatHistoryMoney(entry.deliveryFee) or "" },
                             { col = columns[7], value = (entry.callFee and entry.callFee > 0)
-                                and formatHistoryMoney(entry.callFee) or "" },
+                                and formatHistoryMoney(entry.callFee)
+                                or (entry.callContinuation and "↑" or "") },
                             { col = columns[8], value = formatHistoryMoney(entry.total or 0) }
                         }
                         for mi, cell in ipairs(money) do
@@ -671,13 +679,13 @@ function FarmShopPhone:drawPhone()
 
         if hintActive then
             -- Короткая подпись строго над кнопкой и внутри нижней плашки.
-            local warnW = math.min(hist.innerW - 0.04, 0.26)
             local warnH = 0.018
             local buttonCenter = hf.clearX + hf.clearW * 0.5
-            local warnX = buttonCenter - warnW * 0.5
             local minX = hist.innerX + 0.02
-            local maxX = hist.innerX + hist.innerW - 0.02 - warnW
-            warnX = math.max(minX, math.min(warnX, maxX))
+            local maxRight = hist.innerX + hist.innerW - 0.02
+            local half = math.min(buttonCenter - minX, maxRight - buttonCenter)
+            local warnW = math.min(0.30, math.max(hf.clearW, half * 2))
+            local warnX = buttonCenter - warnW * 0.5
             local footerTop = hist.footerY + hist.footerH
             local warnY = math.min(hf.clearY + hf.clearH + 0.004,
                 footerTop - warnH - 0.002)
