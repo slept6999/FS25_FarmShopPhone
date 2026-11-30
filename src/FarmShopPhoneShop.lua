@@ -159,35 +159,28 @@ function FarmShopPhone:openShop()
         self:beginSpawnOverride()
 
         local target = self.deliveryTarget
-        local applied = false
+        local applied, reason = false, "модуль размещения недоступен"
 
-        -- Паллетные магазины создают товар через собственный PalletSpawner.
-        if store.kind == "palletBuying" and store.placeable ~= nil then
-            local ok, result = pcall(function()
-                return self:applyPalletSpawnPlaces(store.placeable, target)
-            end)
-            if not ok or result ~= true then
-                print("[FarmShopPhone][Delivery] Pallet spawn patch failed: " .. tostring(ok and result or "error"))
-                self:restorePalletSpawnPlaces()
-                self:abortOrder("delivery spawn override failed")
-                return false
-            end
-            applied = true
-        elseif not applied then
-            local ok, result = pcall(function()
-                return self:applyDeliverySpawnPlace(target)
-            end)
-            if not ok then
-                print("[FarmShopPhone][Delivery] Store spawn patch failed: " .. tostring(result))
-                self:restoreSpawnPlaceToOriginal()
-            else
-                applied = result
-            end
+        if FarmShopPhonePlacement ~= nil then
+            local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, target)
+            applied = ok and result == true
+            reason = (not ok and tostring(result)) or failReason
         end
 
         if not applied then
-            self:abortOrder("delivery spawn override failed")
-            return false
+            -- Ошибка размещения НЕ должна блокировать каталог. Открываем магазин
+            -- в режиме самовывоза и честно сообщаем причину игроку.
+            print("[FarmShopPhone][Delivery] Placement unavailable: " .. tostring(reason))
+            if FarmShopPhonePlacement ~= nil then
+                FarmShopPhonePlacement.restore()
+            end
+            self.fulfillment = "pickup"
+            self.deliveryTarget = nil
+            if g_currentMission ~= nil and g_currentMission.hud ~= nil then
+                g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
+                    FarmShopPhone:getText("FSP_DELIVERY_UNSAFE"), nil,
+                    GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
+            end
         end
     else
         self:restoreSpawnPlaces()

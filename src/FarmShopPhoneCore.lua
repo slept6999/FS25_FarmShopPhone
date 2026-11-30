@@ -33,6 +33,9 @@ end
 --- Полный возврат мест спавна. Идемпотентно. Возвращает false, если хотя бы один
 -- конфликт не позволил восстановить исходное состояние (не выдаём успех за факт).
 function FarmShopPhone:restoreSpawnPlaces()
+    if FarmShopPhonePlacement ~= nil then
+        FarmShopPhonePlacement.restore()
+    end
     local ok = true
     if not self:restoreSpawnPlaceToOriginal() then
         ok = false
