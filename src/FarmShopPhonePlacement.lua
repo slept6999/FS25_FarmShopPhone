@@ -112,9 +112,12 @@ function FarmShopPhonePlacement.getKind()
     return activeKind
 end
 
---- Применяет кольцо вокруг точки доставки.
+--- Применяет план размещения (с поддержкой слоёв/ярусов).
+--- @param store table
+--- @param target table
+--- @param plan table|nil — план с points={x,y,z,dx,dz,...}, если nil — строит только кольцо
 --- @return boolean ok, string|nil reason
-function FarmShopPhonePlacement.apply(store, target)
+function FarmShopPhonePlacement.apply(store, target, plan)
     -- Повторное применение всегда начинается с чистого состояния.
     FarmShopPhonePlacement.restore()
 
@@ -171,9 +174,29 @@ function FarmShopPhonePlacement.apply(store, target)
         return false, "списки спавна пусты"
     end
 
-    local ringPlaces = FarmShopPhone:buildRingSpawnPlaces(base, target, 42)
-    if #ringPlaces == 0 then
-        return false, "кольцо не построено"
+    local ringPlaces = {}
+    if plan ~= nil and plan.points ~= nil and #plan.points > 0 then
+        -- Используем точки из плана (уже с учётом слоёв/ярусов).
+        for _, point in ipairs(plan.points) do
+            local place = cloneSpawnPlace(base)
+            place.startNode = FarmShopPhone.deliveryOriginNode
+            place.startX = point.x
+            place.startY = point.y
+            place.startZ = point.z
+            place.dirX, place.dirY, place.dirZ = point.dx, 0, point.dz
+            place.dirPerpX, place.dirPerpY, place.dirPerpZ = -point.dz, 0, point.dx
+            if point.rotX ~= nil then
+                place.rotX, place.rotY, place.rotZ = point.rotX, point.rotY, point.rotZ
+            end
+            table.insert(ringPlaces, place)
+        end
+        print(string.format("[FarmShopPhone][Placement] Plan points used: %d (layers included)", #plan.points))
+    else
+        -- Фолбэк: строим только наземное кольцо.
+        ringPlaces = FarmShopPhone:buildRingSpawnPlaces(base, target, 42)
+        if #ringPlaces == 0 then
+            return false, "кольцо не построено"
+        end
     end
 
     for _, list in ipairs(lists) do
@@ -184,9 +207,11 @@ function FarmShopPhonePlacement.apply(store, target)
     activeKind = kind
     print(string.format("[FarmShopPhone][Placement] Applied %d ring point(s) for kind=%s at X=%.1f Z=%.1f",
         #ringPlaces, tostring(kind), target[1], target[3]))
-    print(string.format("[FarmShopPhone][Placement] Ring sample: (%.1f,%.1f) (%.1f,%.1f) (%.1f,%.1f)",
-        ringPlaces[1].startX, ringPlaces[1].startZ,
-        ringPlaces[2].startX, ringPlaces[2].startZ,
-        ringPlaces[3].startX, ringPlaces[3].startZ))
+    if #ringPlaces >= 3 then
+        print(string.format("[FarmShopPhone][Placement] Ring sample: (%.1f,%.1f,%.1f) (%.1f,%.1f,%.1f) (%.1f,%.1f,%.1f)",
+            ringPlaces[1].startX, ringPlaces[1].startY, ringPlaces[1].startZ,
+            ringPlaces[2].startX, ringPlaces[2].startY, ringPlaces[2].startZ,
+            ringPlaces[3].startX, ringPlaces[3].startY, ringPlaces[3].startZ))
+    end
     return true, nil
 end

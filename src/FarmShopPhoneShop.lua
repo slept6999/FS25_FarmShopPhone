@@ -204,21 +204,21 @@ function FarmShopPhone:openShop()
                 return { ok = true, store = store }
             end,
             apply = function(plan)
-                if self.fulfillment ~= "delivery" or self.deliveryTarget == nil then
-                    error("нет точки доставки")
-                end
-                if FarmShopPhonePlacement == nil then
-                    error("модуль размещения недоступен")
-                end
-                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget)
-                if not ok or result ~= true then
-                    error(tostring(failReason or result))
-                end
-                return FarmShopPhoneServices.Spawner.track(
-                    "fsp_placement_" .. tostring(self.orderToken),
-                    function() FarmShopPhonePlacement.restore() end,
-                    plan)
-            end
+                            if self.fulfillment ~= "delivery" or self.deliveryTarget == nil then
+                                error("нет точки доставки")
+                            end
+                            if FarmShopPhonePlacement == nil then
+                                error("модуль размещения недоступен")
+                            end
+                            local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget, plan)
+                            if not ok or result ~= true then
+                                error(tostring(failReason or result))
+                            end
+                            return FarmShopPhoneServices.Spawner.track(
+                                "fsp_placement_" .. tostring(self.orderToken),
+                                function() FarmShopPhonePlacement.restore() end,
+                                plan)
+                        end
         })
     else
         facadeResult = { ok = true, mode = self.fulfillment }
