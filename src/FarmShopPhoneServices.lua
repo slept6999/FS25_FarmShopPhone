@@ -63,6 +63,50 @@ local function isFree3D(x, y, z, size, occupied, clearance)
     return true
 end
 
+--- Построение прямоугольной сетки спереди игрока.
+-- Возвращает таблицу баз: {x,y,z,dx,dz,row,col}
+local function buildRectGrid(player, dirX, dirZ, perpX, perpZ, radii, slots, terrainHeightFn, maxSize, occupied, clearance, needed)
+    -- radii[1] = расстояние до первого ряда (~4.5м)
+    -- slots[1] = количество позиций в ряду (ширина)
+    -- Для прямоугольной сетки используем:
+    -- rowDistance = radii[1] (расстояние между рядами)
+    -- colSpacing = (2 * radii[1]) / (slots[1] - 1)  -- распределяем по ширине первого кольца
+    local rowDistance = radii[1] or 4.5
+    local cols = slots[1] or 8
+    local maxRows = #radii  -- количество рядов = количество радиусов
+    local colSpacing = (rowDistance * 2) / math.max(1, cols - 1)
+    local startOffset = -rowDistance  -- центрируем относительно игрока по перпендикуляру
+
+    local bases = {}
+    local points = {}
+
+    -- Приоритет: ряд 1 земля, ряд 1 слой 2, ряд 2 земля, ряд 2 слой 2, ..., ряд 5 слой 2, затем слой 3 для всех рядов
+    -- Сначала собираем все позиции Layer 0 по рядам (ряд 1, ряд 2, ...)
+    local layer0Bases = {}  -- {row, col, x, y, z, dx, dz}
+
+    for row = 1, maxRows do
+        if #points >= needed then break end
+        local radius = radii[row] or (rowDistance * row)
+        for col = 1, cols do
+            if #points >= needed then break end
+            local dx = dirX
+            local dz = dirZ
+            local x = player.x + dx * radius + perpX * (startOffset + (col - 1) * colSpacing)
+            local z = player.z + dz * radius + perpZ * (startOffset + (col - 1) * colSpacing)
+            local y = (terrainHeightFn ~= nil and terrainHeightFn(x, z)) or player.y or 0
+            layer0Bases[#layer0Bases + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, row = row, col = col }
+            if isFree3D(x, y, z, maxSize, occupied, clearance) then
+                points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize, row = row, col = col, layer = 0 }
+            end
+        end
+    end
+
+    -- Теперь стэкинг: слой 1 (layer=1) для ряда 1, слой 1 для ряда 2, ... слой 1 для ряда N,
+    -- потом слой 2 для ряда 1, слой 2 для ряда 2, ...
+    local maxLayers = 4  -- будет переопределено из layout
+    return points, layer0Bases
+end
+
 --- Чистый planner: строит точки размещения, не меняя состояние игры.
 --- @param ctx table {player={x,y,z,dirX,dirZ,dirPerpX,dirPerpZ}, items, layout, occupied, clearance, terrainHeightFn}
 --- @return table plan {mode="pickup"|"delivery", points={...}}
@@ -104,59 +148,70 @@ function FarmShopPhoneServices.plan(ctx)
     end
 
     local points = {}
-    local allBases = {}  -- все позиции Layer 0 для стэкинга (включая terrain Y)
+    local layer0Bases = {}  -- все Layer 0 позиции для стэкинга
 
-    -- 1. СНАЧАЛА заполняем ВСЕ кольца на земле (Layer 0) — Ring 1, 2, 3...
-    for ring = 1, #radii do
+    -- Прямоугольная сетка: rowDistance = radii[1], cols = slots[1]
+    local rowDistance = radii[1] or 4.5
+    local cols = slots[1] or 8
+    local maxRows = math.min(#radii, 5)  -- максимум 5 рядов как в ТЗ
+    local colSpacing = (rowDistance * 2) / math.max(1, cols - 1)
+    -- Центрируем сетку: при cols=1 offset=0 (прямо перед игроком), при cols>1 симметрично
+    local startOffset = -((cols - 1) * colSpacing) / 2
+
+    -- 1. Layer 0: все ряды по земле (ряд 1, ряд 2, ..., ряд N)
+    for row = 1, maxRows do
         if #points >= needed then break end
-        local radius = radii[ring]
-        local count = slots[ring] or 8
-        for i = 1, count do
+        local radius = radii[row] or (rowDistance * row)
+        for col = 1, cols do
             if #points >= needed then break end
-            local angle = (2 * math.pi * (i - 1)) / count + (ring - 1) * 0.35
-            local cosA, sinA = math.cos(angle), math.sin(angle)
-            local dx = dirX * cosA + perpX * sinA
-            local dz = dirZ * cosA + perpZ * sinA
-            local x = player.x + dx * radius
-            local z = player.z + dz * radius
+            local dx = dirX
+            local dz = dirZ
+            local x = player.x + dx * radius + perpX * (startOffset + (col - 1) * colSpacing)
+            local z = player.z + dz * radius + perpZ * (startOffset + (col - 1) * colSpacing)
             local y = (terrainHeightFn ~= nil and terrainHeightFn(x, z)) or player.y or 0
-            -- Сохраняем базу для возможного стэкинга позже
-            allBases[#allBases + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, ring = ring }
+            layer0Bases[#layer0Bases + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, row = row, col = col }
             if isFree3D(x, y, z, maxSize, occupied, clearance) then
-                points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize, ring = ring }
+                points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize, row = row, col = col, layer = 0 }
             end
         end
     end
 
-    -- 2. Если места на поверхности не хватило — стэкинг (Layer 1+) на ВСЕХ кольцах
-    if #points < needed then
-        for layer = 1, maxLayers do
+    -- 2. Слэкинг по приоритету: 
+    -- Layer 1 для ряда 1, Layer 1 для ряда 2, ... Layer 1 для ряда N
+    -- Layer 2 для ряда 1, Layer 2 для ряда 2, ...
+    -- Layer 3 для ряда 1, ...
+    for layer = 1, maxLayers do
+        if #points >= needed then break end
+        for row = 1, maxRows do
             if #points >= needed then break end
-            for _, base in ipairs(allBases) do
+            -- Находим базы для этого ряда
+            for _, base in ipairs(layer0Bases) do
                 if #points >= needed then break end
-                local y = base.y + layer * layerHeight
-                -- Проверка вертикальной опоры: есть ли точка на слое ниже на тех же x,z
-                local supportY = base.y + (layer - 1) * layerHeight
-                local hasSupport = false
-                for _, p in ipairs(points) do
-                    if math.abs(p.x - base.x) < 0.01 and math.abs(p.z - base.z) < 0.01
-                       and math.abs(p.y - supportY) < 0.01 then
-                        hasSupport = true
-                        break
-                    end
-                end
-                -- occupied тоже может служить опорой
-                if not hasSupport then
-                    for _, p in ipairs(occupied) do
+                if base.row ~= row then
+                    -- skip
+                else
+                    local y = base.y + layer * layerHeight
+                    local supportY = base.y + (layer - 1) * layerHeight
+                    local hasSupport = false
+                    for _, p in ipairs(points) do
                         if math.abs(p.x - base.x) < 0.01 and math.abs(p.z - base.z) < 0.01
                            and math.abs(p.y - supportY) < 0.01 then
                             hasSupport = true
                             break
                         end
                     end
-                end
-                if hasSupport and isFree3D(base.x, y, base.z, maxSize, occupied, clearance) then
-                    points[#points + 1] = { x = base.x, y = y, z = base.z, dx = base.dx, dz = base.dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize, ring = base.ring }
+                    if not hasSupport then
+                        for _, p in ipairs(occupied) do
+                            if math.abs(p.x - base.x) < 0.01 and math.abs(p.z - base.z) < 0.01
+                               and math.abs(p.y - supportY) < 0.01 then
+                                hasSupport = true
+                                break
+                            end
+                        end
+                    end
+                    if hasSupport and isFree3D(base.x, y, base.z, maxSize, occupied, clearance) then
+                        points[#points + 1] = { x = base.x, y = y, z = base.z, dx = base.dx, dz = base.dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize, row = base.row, col = base.col, layer = layer }
+                    end
                 end
             end
         end
