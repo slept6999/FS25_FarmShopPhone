@@ -625,21 +625,11 @@ end
 --- Распределяет комиссию доставки пропорционально сумме покупок.
 -- Плата за звонок относится к звонку и пишется только в первую запись.
 function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
-    local total = 0
-    for _, snap in ipairs(snapshots or {}) do
-        total = total + (snap.purchaseAmount or 0)
-    end
-    local original = deliveryAmt or 0
-    local left = original
+    -- Доставка и звонок — две платы за весь сеанс звонка, а не за каждую строку.
+    -- Первая строка несёт полную сумму, остальные помечаются как продолжение.
     for i, snap in ipairs(snapshots or {}) do
-        local fee = 0
-        if total > 0 and i < #snapshots then
-            fee = math.floor(original * (snap.purchaseAmount or 0) / total * 100 + 0.5) / 100
-            left = left - fee
-        else
-            fee = left
-        end
-        snap.deliveryFee = fee
+        snap.deliveryFee = (i == 1) and (deliveryAmt or 0) or 0
+        snap.deliveryContinuation = (i > 1)
         snap.callFee = (i == 1) and (callAmt or 0) or 0
         snap.callContinuation = (i > 1)
     end
@@ -796,6 +786,7 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
             or self.partialDelivered or objectsCount,
         sessionOrderId = snapshot ~= nil and tonumber(snapshot.sessionOrderId) or (self.orderToken or 0),
         callContinuation = snapshot ~= nil and snapshot.callContinuation == true,
+        deliveryContinuation = snapshot ~= nil and snapshot.deliveryContinuation == true,
         itemNames = itemNames,
         itemCount = itemCount,
         packageType = packageType,

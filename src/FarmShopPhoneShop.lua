@@ -178,6 +178,7 @@ function FarmShopPhone:openShop()
         self:restoreSpawnPlaces()
     end
 
+    self.orderStore = store
     local request = self:buildShopRequest(store)
     local fsm = self.orderFSM or FarmShopPhoneServices.newOrderFSM()
     self.orderFSM = fsm
@@ -252,6 +253,14 @@ function FarmShopPhone:openShop()
         -- Фасад коротко замкнул путь самовывоза: старые spawn-списки не трогаем.
         self:restoreSpawnPlaces()
     end
+
+    if facadeResult.ok and self.fulfillment == "delivery" then
+            local pos = self:getPlayerPosition()
+            self.deliveryAnchor = pos ~= nil and { pos[1], pos[2], pos[3] } or nil
+            self.deliveryTrackTimer = 0
+            -- Обновляем точку доставки по текущей позиции игрока перед открытием каталога
+            self:refreshDeliveryPlacement()
+        end
 
     -- Запоминаем позицию игрока до открытия (диагностика телепортации).
     self.debugPlayerBefore = nil

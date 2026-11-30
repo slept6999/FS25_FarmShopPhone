@@ -184,5 +184,9 @@ function FarmShopPhonePlacement.apply(store, target)
     activeKind = kind
     print(string.format("[FarmShopPhone][Placement] Applied %d ring point(s) for kind=%s at X=%.1f Z=%.1f",
         #ringPlaces, tostring(kind), target[1], target[3]))
+    print(string.format("[FarmShopPhone][Placement] Ring sample: (%.1f,%.1f) (%.1f,%.1f) (%.1f,%.1f)",
+        ringPlaces[1].startX, ringPlaces[1].startZ,
+        ringPlaces[2].startX, ringPlaces[2].startZ,
+        ringPlaces[3].startX, ringPlaces[3].startZ))
     return true, nil
 end

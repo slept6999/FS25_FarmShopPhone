@@ -599,7 +599,8 @@ function FarmShopPhone:drawPhone()
                         -- Доставка / Звонок / Итого
                         local money = {
                             { col = columns[6], value = (entry.deliveryFee and entry.deliveryFee > 0)
-                                and formatHistoryMoney(entry.deliveryFee) or "" },
+                                and formatHistoryMoney(entry.deliveryFee)
+                                or (entry.deliveryContinuation and "↑" or "") },
                             { col = columns[7], value = (entry.callFee and entry.callFee > 0)
                                 and formatHistoryMoney(entry.callFee)
                                 or (entry.callContinuation and "↑" or "") },

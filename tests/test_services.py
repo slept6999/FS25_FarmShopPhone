@@ -507,5 +507,57 @@ class TestCyclicRequestRef(unittest.TestCase):
         self.assertEqual(self.lua.eval("result.mode"), "pickup")
 
 
+class TestSessionDeliveryFee(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+
+    def test_delivery_fee_is_charged_once_per_session(self):
+        self.lua.execute("""
+            snaps = {
+                {purchaseAmount=100},
+                {purchaseAmount=200},
+                {purchaseAmount=700}
+            }
+            FarmShopPhone:splitFeesAcrossSnapshots(snaps, 100, 10)
+        """)
+        self.assertEqual(self.lua.eval("snaps[1].deliveryFee"), 100)
+        self.assertEqual(self.lua.eval("snaps[2].deliveryFee"), 0)
+        self.assertEqual(self.lua.eval("snaps[3].deliveryFee"), 0)
+        self.assertTrue(self.lua.eval("snaps[2].deliveryContinuation"))
+        self.assertTrue(self.lua.eval("snaps[3].deliveryContinuation"))
+
+
+class TestDeliveryTargetTracking(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+        for name in ("FarmShopPhoneCore.lua", "FarmShopPhonePlacement.lua", "FarmShopPhoneOrders.lua"):
+            with open(os.path.join(ROOT, "src", name), encoding="utf-8-sig") as handle:
+                self.lua.execute(handle.read())
+
+    def test_refresh_delivery_placement_uses_current_player_position(self):
+        self.lua.execute("""
+            applied = false
+            FarmShopPhone.fulfillment = "delivery"
+            FarmShopPhone.orderStore = {kind="palletBuying"}
+            FarmShopPhone.deliveryTarget = {1,0,1}
+            FarmShopPhone.deliverySize = {width=2,height=1,length=2}
+            FarmShopPhone.getPlayerPosition = function() return {50,0,70} end
+            FarmShopPhone.prepareDeliveryTarget = function(self)
+                self.deliveryTarget = {50,0,70}
+                return true
+            end
+            FarmShopPhonePlacement.apply = function(store, target)
+                applied = (target[1] == 50 and target[3] == 70)
+                return true
+            end
+            ok = FarmShopPhone:refreshDeliveryPlacement()
+            anchorX, anchorZ = FarmShopPhone.deliveryAnchor[1], FarmShopPhone.deliveryAnchor[3]
+        """)
+        self.assertTrue(self.lua.eval("ok"))
+        self.assertTrue(self.lua.eval("applied"))
+        self.assertEqual(self.lua.eval("anchorX"), 50)
+        self.assertEqual(self.lua.eval("anchorZ"), 70)
+
+
 if __name__ == "__main__":
     unittest.main()

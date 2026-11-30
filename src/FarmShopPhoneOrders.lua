@@ -655,6 +655,30 @@ function FarmShopPhone:processRestoreTimer(dt)
     end
 end
 
+--- Пересчитывает точку доставки по текущему положению игрока и повторно
+--- накладывает кольцо. Вызывается во время активного заказа, если игрок ушёл
+--- от точки, с которой делал звонок.
+function FarmShopPhone:refreshDeliveryPlacement()
+    if self.fulfillment ~= "delivery" or self.orderStore == nil or FarmShopPhonePlacement == nil then
+        return false
+    end
+    if not self:prepareDeliveryTarget(self.orderStore,
+            self.deliverySize or FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
+        return false
+    end
+    local ok, result = pcall(FarmShopPhonePlacement.apply, self.orderStore, self.deliveryTarget)
+    if not ok or result ~= true then
+        return false
+    end
+    local pos = self:getPlayerPosition()
+    if pos ~= nil then
+        self.deliveryAnchor = { pos[1], pos[2], pos[3] }
+    end
+    print(string.format("[FarmShopPhone][Delivery] Target refreshed: X=%.1f Z=%.1f",
+        self.deliveryTarget[1], self.deliveryTarget[3]))
+    return true
+end
+
 function FarmShopPhone:update(dt)
     -- Блокировщик проверяет, закрылся ли ShopMenu минуя changeScreen.
     if FarmShopPhoneInputBlocker ~= nil and FarmShopPhoneInputBlocker.update ~= nil then
@@ -675,10 +699,10 @@ function FarmShopPhone:update(dt)
     end
 
     if self.phoneOpen then
-        self:updatePhoneInput(dt)
-    end
+            self:updatePhoneInput(dt)
+        end
 
-    -- Ожидание завершения заказа: доказательство — реальное создание объекта,
+        -- Ожидание завершения заказа: доказательство — реальное создание объекта,
     -- а не закрытие каталога и не фиксированный таймер.
     if self.orderActive and not self.orderSettled and g_gui ~= nil then
         if g_gui:getIsGuiVisible() then
