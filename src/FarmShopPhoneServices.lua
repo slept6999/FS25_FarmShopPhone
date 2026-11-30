@@ -153,6 +153,9 @@ function FarmShopPhoneServices.openShop(request, adapters)
     end
 
     fsm:transition("planning")
+    if ctx.occupied == nil then
+        ctx.occupied = FarmShopPhoneServices.Occupancy.snapshot()
+    end
     local plan = FarmShopPhoneServices.plan(ctx)
     fsm:transition("executing")
     local token = nil
@@ -211,6 +214,46 @@ function FarmShopPhoneServices.newOrderFSM()
     return fsm
 end
 
+FarmShopPhoneServices.Occupancy = {}
+
+local occupiedPoints = {}
+
+function FarmShopPhoneServices.Occupancy.add(points)
+    for _, point in ipairs(points or {}) do
+        occupiedPoints[#occupiedPoints + 1] = point
+    end
+end
+
+function FarmShopPhoneServices.Occupancy.remove(points)
+    for _, point in ipairs(points or {}) do
+        for i = #occupiedPoints, 1, -1 do
+            local current = occupiedPoints[i]
+            if current == point or (current.x == point.x and current.z == point.z) then
+                table.remove(occupiedPoints, i)
+                break
+            end
+        end
+    end
+end
+
+function FarmShopPhoneServices.Occupancy.snapshot()
+    local result = {}
+    for i = 1, #occupiedPoints do
+        result[i] = occupiedPoints[i]
+    end
+    return result
+end
+
+function FarmShopPhoneServices.Occupancy.count()
+    return #occupiedPoints
+end
+
+function FarmShopPhoneServices.Occupancy.clear()
+    for i = #occupiedPoints, 1, -1 do
+        occupiedPoints[i] = nil
+    end
+end
+
 FarmShopPhoneServices.Spawner = {}
 
 local spawnerTokens = {}
@@ -240,6 +283,9 @@ function FarmShopPhoneServices.Spawner.release(token)
     end
     entry.released = true
     spawnerTokens[token] = nil
+    if entry.plan ~= nil then
+        FarmShopPhoneServices.Occupancy.remove(entry.plan.points)
+    end
     if entry.releaseFn == nil then
         return true, nil
     end
@@ -258,6 +304,9 @@ function FarmShopPhoneServices.Spawner.apply(plan, applyFn, releaseFn)
     end
     if token ~= nil and releaseFn ~= nil then
         FarmShopPhoneServices.Spawner.track(token, releaseFn, plan)
+    end
+    if plan ~= nil and plan.points ~= nil then
+        FarmShopPhoneServices.Occupancy.add(plan.points)
     end
     return true, token
 end

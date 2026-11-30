@@ -338,5 +338,44 @@ class TestShopRequestBuilder(unittest.TestCase):
         self.assertTrue(self.lua.eval("second"))
 
 
+class TestOccupancyRegistry(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+
+    def test_apply_marks_plan_points_occupied(self):
+        self.lua.execute("""
+            plan = {mode="delivery", points={
+                {x=10,y=0,z=10}, {x=14,y=0,z=10}
+            }}
+            ok, token = FarmShopPhoneServices.Spawner.apply(plan, function(p) return "tok" end, function() end)
+            count = FarmShopPhoneServices.Occupancy.count()
+        """)
+        self.assertTrue(self.lua.eval("ok"))
+        self.assertEqual(self.lua.eval("count"), 2)
+
+    def test_release_removes_occupied_points(self):
+        self.lua.execute("""
+            plan = {mode="delivery", points={{x=10,y=0,z=10}}}
+            FarmShopPhoneServices.Spawner.apply(plan, function() return "tok" end, function() end)
+            FarmShopPhoneServices.Spawner.release("tok")
+            count = FarmShopPhoneServices.Occupancy.count()
+        """)
+        self.assertEqual(self.lua.eval("count"), 0)
+
+    def test_plan_uses_current_occupied_snapshot(self):
+        self.lua.execute("""
+            FarmShopPhoneServices.Occupancy.add({{x=14,y=0,z=20}})
+            ctx = {
+                fulfillment="delivery",
+                player={x=10,y=0,z=20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1},
+                layout={radii={4},slots={1}},
+                occupied=FarmShopPhoneServices.Occupancy.snapshot(),
+                clearance=1.0
+            }
+            plan = FarmShopPhoneServices.plan(ctx)
+        """)
+        self.assertEqual(self.lua.eval("#plan.points"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
