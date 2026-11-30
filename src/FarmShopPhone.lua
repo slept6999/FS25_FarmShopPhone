@@ -775,8 +775,12 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
         hour = hour,
         minute = minute,
         objectsCount = objectsCount,
-        sessionOrderId = tonumber(snapshot.sessionOrderId) or 0,
-        callContinuation = snapshot.callContinuation == true,
+        orderedQuantity = (snapshot ~= nil and snapshot.orderedQuantity)
+            or self.partialOrdered or objectsCount,
+        deliveredQuantity = (snapshot ~= nil and snapshot.deliveredQuantity)
+            or self.partialDelivered or objectsCount,
+        sessionOrderId = snapshot ~= nil and tonumber(snapshot.sessionOrderId) or (self.orderToken or 0),
+        callContinuation = snapshot ~= nil and snapshot.callContinuation == true,
         itemNames = itemNames,
         itemCount = itemCount,
         packageType = packageType,
@@ -967,6 +971,8 @@ function FarmShopPhone:savePurchaseHistory()
             setXMLInt(xmlFile, p .. "#hour", math.floor(tonumber(entry.hour) or 0))
             setXMLInt(xmlFile, p .. "#minute", math.floor(tonumber(entry.minute) or 0))
             setXMLInt(xmlFile, p .. "#objectsCount", math.floor(tonumber(entry.objectsCount) or 0))
+            setXMLInt(xmlFile, p .. "#orderedQuantity", math.floor(tonumber(entry.orderedQuantity) or 0))
+            setXMLInt(xmlFile, p .. "#deliveredQuantity", math.floor(tonumber(entry.deliveredQuantity) or 0))
             setXMLInt(xmlFile, p .. "#sessionOrderId", math.floor(tonumber(entry.sessionOrderId) or 0))
             setXMLInt(xmlFile, p .. "#callContinuation", entry.callContinuation and 1 or 0)
         end
@@ -1020,6 +1026,8 @@ function FarmShopPhone:loadPurchaseHistory()
             hour = getXMLInt(xmlFile, p .. "#hour") or 0,
             minute = getXMLInt(xmlFile, p .. "#minute") or 0,
             objectsCount = getXMLInt(xmlFile, p .. "#objectsCount") or 0,
+            orderedQuantity = getXMLInt(xmlFile, p .. "#orderedQuantity") or 0,
+            deliveredQuantity = getXMLInt(xmlFile, p .. "#deliveredQuantity") or 0,
             sessionOrderId = getXMLInt(xmlFile, p .. "#sessionOrderId") or 0,
             callContinuation = (getXMLInt(xmlFile, p .. "#callContinuation") or 0) == 1,
         })

@@ -583,7 +583,13 @@ function FarmShopPhone:drawPhone()
                         end
                         -- Количество и упаковка (агрегированные при записи чека).
                         local cCount = columns[4]
-                        self:drawCenteredText(tostring(entry.itemCount or ""),
+                        local countText = tostring(entry.itemCount or "")
+                        local ordered = tonumber(entry.orderedQuantity) or 0
+                        local delivered = tonumber(entry.deliveredQuantity) or 0
+                        if ordered > delivered and delivered > 0 then
+                            countText = tostring(delivered) .. "/" .. tostring(ordered)
+                        end
+                        self:drawCenteredText(countText,
                             hh.colX + hh.colW * cCount.start, entryY,
                             hh.colW * cCount.span, rowH, 0.011, 0.9, 0.95, 0.9, 1)
                         local cPack = columns[5]

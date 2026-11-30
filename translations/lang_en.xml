@@ -29,6 +29,7 @@
         <text name="FSP_CALL_FEE_INSUFFICIENT" text="Not enough money to place the call" />
         <text name="FSP_CALL_UNAVAILABLE" text="The call is unavailable right now" />
         <text name="FSP_DELIVERY_PARTIAL" text="Delivery partially failed: some goods could not be placed" />
+        <text name="FSP_DELIVERY_PARTIAL_REFUND" text="Delivered %d of %d items. Not enough space — the rest was refunded." />
         <text name="FSP_DELIVERY_FEE_FAILED" text="Delivery fee was not charged, see log" />
         <text name="FSP_ORDER_PICKUP_DONE" text="Purchase complete. Pick up your goods at: %s" />
         <text name="FSP_DELIVERY_UNSAFE_GENERIC" text="Delivery location is unsafe" />

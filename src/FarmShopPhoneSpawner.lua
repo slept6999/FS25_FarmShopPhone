@@ -67,73 +67,113 @@ local function snapshotsEqual(a, b)
     return true, nil
 end
 
+--- Кольца вокруг точки доставки: 8 + 14 + 20 позиций, радиусы 4.5/7/9.5 м.
+local RING_SPAWN = {
+    radii = { 4.5, 7.0, 9.5 },
+    slots = { 8, 14, 20 }
+}
+
+local function cloneSpawnPlace(source)
+    local place = {}
+    for key, value in pairs(source or {}) do
+        if type(value) ~= "table" then
+            place[key] = value
+        end
+    end
+    return place
+end
+
+--- Строит компактные точки по концентрическим кольцам вокруг игрока.
+function FarmShopPhone:buildRingSpawnPlaces(basePlace, target, maxPlaces)
+    local places = {}
+    if basePlace == nil or target == nil then
+        return places
+    end
+    local forwardX = target.dirX or 1
+    local forwardZ = target.dirZ or 0
+    local perpX = target.dirPerpX or 0
+    local perpZ = target.dirPerpZ or 1
+    for ring, radius in ipairs(RING_SPAWN.radii) do
+        local slots = RING_SPAWN.slots[ring] or 8
+        for i = 1, slots do
+            if maxPlaces ~= nil and #places >= maxPlaces then
+                return places
+            end
+            local angle = (2 * math.pi * (i - 1)) / slots + (ring - 1) * 0.35
+            local cosA, sinA = math.cos(angle), math.sin(angle)
+            local dx = forwardX * cosA + perpX * sinA
+            local dz = forwardZ * cosA + perpZ * sinA
+            local place = cloneSpawnPlace(basePlace)
+            place.startX = target[1] + dx * radius
+            place.startZ = target[3] + dz * radius
+            place.startY = deliveryTerrainHeight(place.startX, place.startZ) or target[2]
+            place.dirX, place.dirY, place.dirZ = dx, 0, dz
+            place.dirPerpX, place.dirPerpY, place.dirPerpZ = -dz, 0, dx
+            if target.rotX ~= nil then
+                place.rotX, place.rotY, place.rotZ = target.rotX, target.rotY, target.rotZ
+            end
+            table.insert(places, place)
+        end
+    end
+    return places
+end
+
+local function replaceSpawnList(list, backup, ringPlaces)
+    backup[list] = {}
+    for _, place in ipairs(list) do
+        table.insert(backup[list], place)
+    end
+    for i = #list, 1, -1 do
+        list[i] = nil
+    end
+    for _, place in ipairs(ringPlaces) do
+        table.insert(list, place)
+    end
+end
+
+local function restoreSpawnList(list, backup)
+    local original = backup[list]
+    if original == nil then
+        return
+    end
+    for i = #list, 1, -1 do
+        list[i] = nil
+    end
+    for _, place in ipairs(original) do
+        table.insert(list, place)
+    end
+    backup[list] = nil
+end
+
 --- Сохраняет исходную первую точку спавна магазина, если она ещё не сохранена.
 function FarmShopPhone:captureOriginalSpawnPlace()
     if self.originalSpawnPlace ~= nil or g_currentMission == nil then
         return
     end
 
-    local place = g_currentMission.storeSpawnPlaces ~= nil and g_currentMission.storeSpawnPlaces[1] or nil
-    if place == nil then
-        return
-    end
-
-    self.originalSpawnPlace = self:saveSpawnPlace(place)
-end
-
---- Переносит стандартное место появления покупок в точку доставки.
--- Подобно Store Deliveries: координаты первой записи storeSpawnPlaces временно
--- заменяются и восстанавливаются после закрытия каталога.
-function FarmShopPhone:applyDeliverySpawnPlace(target)
-    if target == nil or g_currentMission == nil then
-        print("[FarmShopPhone] Delivery skipped: destination is unavailable.")
-        return false
-    end
-
-    -- Use the stored delivery size for collision checking
-    local size = self.deliverySize or FarmShopPhone.DELIVERY_SAFETY.defaultSize
-
-    -- ПРОВЕРКА БЕЗОПАСНОСТИ: проверяем место доставки перед применением
-    local safe, reason = self:isDeliveryLocationSafe(target[1], target[2], target[3], size)
-    if not safe then
-        print("[FarmShopPhone] Delivery skipped: " .. (reason or "unsafe location"))
-        self:showDeliveryError(reason)
-        
-        -- Пытаемся найти безопасное место рядом
-        local safeTarget = self:findSafeDeliveryLocation(target[1], target[2], target[3], target, size)
-        if safeTarget ~= nil then
-            print("[FarmShopPhone] Found safe alternative delivery location")
-            self:showDeliverySuccess("FSP_DELIVERY_FALLBACK")
-            target = safeTarget
-        else
-            return false
-        end
-    end
-
-    local place = g_currentMission.storeSpawnPlaces ~= nil and g_currentMission.storeSpawnPlaces[1] or nil
-    if place == nil then
+    local list = g_currentMission ~= nil and g_currentMission.storeSpawnPlaces or nil
+    local base = list ~= nil and list[1] or nil
+    if base == nil then
         print("[FarmShopPhone] Delivery skipped: no store spawn place on this map.")
         return false
     end
 
-    self:captureOriginalSpawnPlace()
-
-    place.startX, place.startY, place.startZ = target[1], target[2], target[3]
-    if target.rotX ~= nil then
-        place.rotX, place.rotY, place.rotZ = target.rotX, target.rotY, target.rotZ
-        place.dirX, place.dirY, place.dirZ = target.dirX, target.dirY, target.dirZ
-        place.dirPerpX, place.dirPerpY, place.dirPerpZ =
-            target.dirPerpX, target.dirPerpY, target.dirPerpZ
+    local ringPlaces = self:buildRingSpawnPlaces(base, target, 42)
+    if #ringPlaces == 0 then
+        return false
     end
+    self.storeSpawnListBackup = self.storeSpawnListBackup or {}
+    replaceSpawnList(list, self.storeSpawnListBackup, ringPlaces)
 
     local playerPos = FarmShopPhone:getPlayerPosition()
     if playerPos ~= nil then
-        place.teleportX, place.teleportY, place.teleportZ = playerPos[1], playerPos[2], playerPos[3]
+        base.teleportX, base.teleportY, base.teleportZ = playerPos[1], playerPos[2], playerPos[3]
     end
 
     self.deliveryApplied = true
-    self.appliedSpawnSnapshot = self:saveSpawnPlace(place)
-    print(string.format("[FarmShopPhone][Delivery] Delivery point applied: X=%.1f Z=%.1f", target[1], target[3]))
+    self.appliedSpawnSnapshot = nil
+    print(string.format("[FarmShopPhone][Delivery] Ring delivery applied: X=%.1f Z=%.1f (%d points)",
+        target[1], target[3], #ringPlaces))
     return true
 end
 
@@ -145,33 +185,13 @@ function FarmShopPhone:restoreSpawnPlaceToOriginal()
     if not self.deliveryApplied then
         return true
     end
-
-    local place = g_currentMission ~= nil and g_currentMission.storeSpawnPlaces ~= nil and g_currentMission.storeSpawnPlaces[1] or nil
-    local original = self.originalSpawnPlace
-    local applied = self.appliedSpawnSnapshot
-
+    local list = g_currentMission ~= nil and g_currentMission.storeSpawnPlaces or nil
+    if list ~= nil and self.storeSpawnListBackup ~= nil then
+        restoreSpawnList(list, self.storeSpawnListBackup)
+    end
     self.deliveryApplied = false
     self.appliedSpawnSnapshot = nil
-
-    if place == nil or original == nil then
-        print("[FarmShopPhone][SpawnRestore] WARNING: cannot restore store spawn place (no data).")
-        self.lastRestoreConflict = true
-        return false
-    end
-
-    if applied ~= nil then
-        local current = self:snapshotPlace(place)
-        local equal, badKey = snapshotsEqual(applied, current)
-        if not equal then
-            print(string.format("[FarmShopPhone][SpawnRestore] WARNING: spawn place changed by another system (поле '%s'); restore skipped.",
-                tostring(badKey)))
-            self.lastRestoreConflict = true
-            return false
-        end
-    end
-
-    self:restoreSpawnPlace(place, original)
-    print("[FarmShopPhone][SpawnRestore] Delivery point restored to the store spawn place.")
+    print("[FarmShopPhone][SpawnRestore] Ring delivery points restored.")
     return true
 end
 
@@ -207,66 +227,56 @@ function FarmShopPhone:applyPalletSpawnPlaces(placeable, target)
         return false
     end
 
-    local places = {}
-    local seen = {}
+    local spawner = spec.palletSpawner
+    local lists = { spawner.spawnPlaces }
+    for _, list in pairs(spawner.fillTypeToSpawnPlaces or {}) do
+        table.insert(lists, list)
+    end
 
-    local function collect(list)
-        for _, place in ipairs(list or {}) do
+    local base = nil
+    local originalPlaces = {}
+    local seen = {}
+    for _, list in ipairs(lists) do
+        for _, place in ipairs(list) do
             if place ~= nil and not seen[place] then
                 seen[place] = true
-                table.insert(places, place)
+                table.insert(originalPlaces, place)
+                if base == nil then base = place end
             end
         end
     end
-
-    collect(spec.palletSpawner.spawnPlaces)
-    for _, list in pairs(spec.palletSpawner.fillTypeToSpawnPlaces or {}) do
-        collect(list)
-    end
-
-    if #places == 0 then
+    if base == nil then
         print("[FarmShopPhone] Pallet delivery unavailable: station has no spawn places.")
         return false
     end
 
-    self.palletSpawnBackup = { placeable = placeable, places = {} }
-    for _, place in ipairs(places) do
-        table.insert(self.palletSpawnBackup.places, {
-            place = place,
-            snapshot = self:snapshotPlace(place)
-        })
+    local ringPlaces = self:buildRingSpawnPlaces(base, target, 42)
+    if #ringPlaces == 0 then
+        return false
     end
 
-    -- ВАЖНО: все точки спавна должны быть в ОДНОМ месте. Базовая логика
-    -- PalletSpawner:getOrSpawnPallet ищет уже существующую паллету в этих
-    -- точках и догружает её. Если разнести точки в линию, каждая покупка
-    -- создаёт новую паллету — поэтому получалось 4 паллеты вместо одной.
-    local px, py, pz = target[1], target[2], target[3]
-    py = deliveryTerrainHeight(px, pz) or py
+    self.palletSpawnBackup = { placeable = placeable, places = {} }
+    for _, place in ipairs(originalPlaces) do
+        table.insert(self.palletSpawnBackup.places, {
+            place = place, snapshot = self:snapshotPlace(place)
+        })
+    end
+    self.palletListBackup = {}
+    for _, list in ipairs(lists) do
+        replaceSpawnList(list, self.palletListBackup, ringPlaces)
+    end
 
     self.palletAppliedSnapshot = {}
-    for i = 1, #places do
-        local place = places[i]
-        place.startX, place.startY, place.startZ = px, py, pz
-        if target.rotX ~= nil then
-            place.rotX, place.rotY, place.rotZ = target.rotX, target.rotY, target.rotZ
-            place.dirX, place.dirY, place.dirZ = target.dirX, target.dirY, target.dirZ
-            place.dirPerpX, place.dirPerpY, place.dirPerpZ =
-                target.dirPerpX, target.dirPerpY, target.dirPerpZ
-        end
-
+    for _, place in ipairs(ringPlaces) do
         table.insert(self.palletAppliedSnapshot, {
-            place = place,
-            values = self:snapshotPlace(place)
+            place = place, values = self:snapshotPlace(place)
         })
     end
 
     self.palletDeliveryApplied = true
-    if spec ~= nil and spec.palletSpawner ~= nil then
-        self.patchedSpawners[spec.palletSpawner] = true
-    end
-    print(string.format("[FarmShopPhone][Delivery] Pallet delivery point applied: X=%.1f Z=%.1f (pallets: %d)",
-        target[1], target[3], #places))
+    self.patchedSpawners[spawner] = true
+    print(string.format("[FarmShopPhone][Delivery] Pallet ring applied: X=%.1f Z=%.1f (%d points)",
+        target[1], target[3], #ringPlaces))
     return true
 end
 
@@ -306,6 +316,12 @@ function FarmShopPhone:restorePalletSpawnPlaces()
         end
     end
 
+    if self.palletListBackup ~= nil then
+        for list, _ in pairs(self.palletListBackup) do
+            restoreSpawnList(list, self.palletListBackup)
+        end
+    end
+    self.palletListBackup = nil
     self.palletDeliveryApplied = false
     self.palletSpawnBackup = nil
     self.palletAppliedSnapshot = nil

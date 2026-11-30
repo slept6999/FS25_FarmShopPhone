@@ -36,6 +36,18 @@ end
 -- Подтверждение покупки реальным созданием объекта (ТЗ §5)
 -------------------------------------------------------------------------------
 
+local function expectedLoadQuantity(loadData)
+    if loadData == nil then return 1 end
+    local filename = loadData.storeItem ~= nil and loadData.storeItem.xmlFilename or ""
+    if string.lower(tostring(filename)):find("_mip%.xml", 1, false) ~= nil then
+        return 0  -- служебная обёртка MultipleItemPurchase, не отдельный товар
+    end
+    local configs = loadData.configurations or loadData.boughtConfigurations or {}
+    local amount = tonumber(configs["multipleItemPurchaseAmount"] or configs.multipleItemPurchaseAmount)
+    if amount ~= nil and amount > 0 then return math.floor(amount) end
+    return 1
+end
+
 --- Регистрирует операцию загрузки объекта, запущенную внутри текущего заказа.
 function FarmShopPhone:registerPendingLoad(loadData)
     if loadData == nil then
@@ -45,6 +57,10 @@ function FarmShopPhone:registerPendingLoad(loadData)
     if self.pendingLoads[loadData] ~= FarmShopPhone.orderToken then
         self.pendingLoads[loadData] = FarmShopPhone.orderToken
         self.pendingLoadCount = (self.pendingLoadCount or 0) + 1
+        self.expectedLoads = self.expectedLoads or {}
+        if self.expectedLoads[loadData] == nil then
+            self.expectedLoads[loadData] = expectedLoadQuantity(loadData)
+        end
     end
 end
 
@@ -350,6 +366,10 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         return
     end
 
+    self.deliveredLoads = self.deliveredLoads or {}
+    if loadData ~= nil then
+        self.deliveredLoads[loadData] = math.max(self.deliveredLoads[loadData] or 0, quantity or count)
+    end
     -- Объекты одной покупки могут прийти несколькими вызовами: attaching
     -- к уже открытому финансовому snapshot, а не создавать новую запись.
     self:attachPurchaseObjects(batchItems, quantity or count)
@@ -520,10 +540,37 @@ function FarmShopPhone:settleDeliveryFailure()
     -- Повторную покупку не создаём, плату за доставку не списываем.
     self.restoreTimer = 0
     self:restoreSpawnPlaces()
-    -- Частичная доставка: часть товара всё равно куплена и списана — фиксируем в истории
-    -- ДО обнуления буферов (иначе purchaseAmount/deliveryFee станут нулями).
-    -- Плата за доставку не списывалась, поэтому deliveryTotalCharges = 0.
-    FarmShopPhone.deliveryTotalCharges = 0
+    -- Частичная доставка: возвращаем деньги за неразмещённый товар и считаем
+    -- доставку только по факту доставленного.
+    local expected, delivered = 0, 0
+    for _, value in pairs(self.expectedLoads or {}) do expected = expected + value end
+    for _, value in pairs(self.deliveredLoads or {}) do delivered = delivered + value end
+    if self.deliveryPartial and expected > delivered and not self.refundIssued then
+        local paid = self.evidenceSpent or 0
+        local perItem = expected > 0 and (paid / expected) or 0
+        local refund = perItem * (expected - delivered)
+        local farmId = FarmShopPhone.deliveryFarmId
+            or (g_currentMission ~= nil and g_currentMission.getFarmId ~= nil
+                and g_currentMission:getFarmId() or nil)
+        if refund > 0 and farmId ~= nil and g_currentMission ~= nil
+                and g_currentMission.addMoney ~= nil then
+            g_currentMission:addMoney(refund, farmId, MoneyType.OTHER)
+            self.refundIssued = true
+            self.evidenceSpent = math.max(0, paid - refund)
+            if g_currentMission.hud ~= nil then
+                g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
+                    string.format(FarmShopPhone:getText("FSP_DELIVERY_PARTIAL_REFUND"),
+                        delivered, expected), nil, GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
+            end
+            print(string.format("[FarmShopPhone][Delivery] Partial refund %.2f (%d of %d delivered)",
+                refund, delivered, expected))
+        end
+        self.partialOrdered = expected
+        self.partialDelivered = delivered
+        FarmShopPhone.deliveryTotalCharges = FarmShopPhone:computeDeliveryFee(self.evidenceSpent or 0)
+    else
+        FarmShopPhone.deliveryTotalCharges = 0
+    end
     FarmShopPhone.deliveryFarmId = nil
     self.orderSettled = true
     self.orderActive = false
