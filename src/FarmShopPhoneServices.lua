@@ -104,77 +104,59 @@ function FarmShopPhoneServices.plan(ctx)
     end
 
     local points = {}
-    local ring1Bases = {}  -- позиции ring 1 для стэкинга (включая terrain Y)
+    local allBases = {}  -- все позиции Layer 0 для стэкинга (включая terrain Y)
 
-    -- Ring 1 (ближайшее, ~4.5м) — заполняем по земле
-    local ring1Radius = radii[1] or 4.5
-    local ring1Slots = slots[1] or 8
-    for i = 1, ring1Slots do
+    -- 1. СНАЧАЛА заполняем ВСЕ кольца на земле (Layer 0) — Ring 1, 2, 3...
+    for ring = 1, #radii do
         if #points >= needed then break end
-        local angle = (2 * math.pi * (i - 1)) / ring1Slots
-        local cosA, sinA = math.cos(angle), math.sin(angle)
-        local dx = dirX * cosA + perpX * sinA
-        local dz = dirZ * cosA + perpZ * sinA
-        local x = player.x + dx * ring1Radius
-        local z = player.z + dz * ring1Radius
-        local y = (terrainHeightFn ~= nil and terrainHeightFn(x, z)) or player.y or 0
-        ring1Bases[#ring1Bases + 1] = { x = x, y = y, z = z, dx = dx, dz = dz }
-        if isFree3D(x, y, z, maxSize, occupied, clearance) then
-            points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize }
+        local radius = radii[ring]
+        local count = slots[ring] or 8
+        for i = 1, count do
+            if #points >= needed then break end
+            local angle = (2 * math.pi * (i - 1)) / count + (ring - 1) * 0.35
+            local cosA, sinA = math.cos(angle), math.sin(angle)
+            local dx = dirX * cosA + perpX * sinA
+            local dz = dirZ * cosA + perpZ * sinA
+            local x = player.x + dx * radius
+            local z = player.z + dz * radius
+            local y = (terrainHeightFn ~= nil and terrainHeightFn(x, z)) or player.y or 0
+            -- Сохраняем базу для возможного стэкинга позже
+            allBases[#allBases + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, ring = ring }
+            if isFree3D(x, y, z, maxSize, occupied, clearance) then
+                points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize, ring = ring }
+            end
         end
     end
 
-    -- Стэкинг на ring 1: слои 1..maxLayers (над землёй)
-    -- Проверяем опору: под верхним слоем должна быть точка из points ИЛИ occupied
-    for layer = 1, maxLayers do
-        if #points >= needed then break end
-        for _, base in ipairs(ring1Bases) do
+    -- 2. Если места на поверхности не хватило — стэкинг (Layer 1+) на ВСЕХ кольцах
+    if #points < needed then
+        for layer = 1, maxLayers do
             if #points >= needed then break end
-            local y = base.y + layer * layerHeight
-            -- Проверка вертикальной опоры: есть ли точка на слое ниже на тех же x,z
-            local hasSupport = false
-            local supportY = base.y + (layer - 1) * layerHeight
-            -- Сначала ищем в сгенерированных points
-            for _, p in ipairs(points) do
-                if math.abs(p.x - base.x) < 0.01 and math.abs(p.z - base.z) < 0.01
-                   and math.abs(p.y - supportY) < 0.01 then
-                    hasSupport = true
-                    break
-                end
-            end
-            -- Если не нашли в points, ищем в occupied (существующие объекты тоже дают опору)
-            if not hasSupport then
-                for _, p in ipairs(occupied) do
+            for _, base in ipairs(allBases) do
+                if #points >= needed then break end
+                local y = base.y + layer * layerHeight
+                -- Проверка вертикальной опоры: есть ли точка на слое ниже на тех же x,z
+                local supportY = base.y + (layer - 1) * layerHeight
+                local hasSupport = false
+                for _, p in ipairs(points) do
                     if math.abs(p.x - base.x) < 0.01 and math.abs(p.z - base.z) < 0.01
                        and math.abs(p.y - supportY) < 0.01 then
                         hasSupport = true
                         break
                     end
                 end
-            end
-            if hasSupport and isFree3D(base.x, y, base.z, maxSize, occupied, clearance) then
-                points[#points + 1] = { x = base.x, y = y, z = base.z, dx = base.dx, dz = base.dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize }
-            end
-        end
-    end
-
-    -- Ring 2 и далее (7м, 9.5м...) — только если всё ещё нужно
-    if #points < needed then
-        for ring = 2, #radii do
-            if #points >= needed then break end
-            local radius = radii[ring]
-            local count = slots[ring] or 8
-            for i = 1, count do
-                if #points >= needed then break end
-                local angle = (2 * math.pi * (i - 1)) / count + (ring - 1) * 0.35
-                local cosA, sinA = math.cos(angle), math.sin(angle)
-                local dx = dirX * cosA + perpX * sinA
-                local dz = dirZ * cosA + perpZ * sinA
-                local x = player.x + dx * radius
-                local z = player.z + dz * radius
-                local y = (terrainHeightFn ~= nil and terrainHeightFn(x, z)) or player.y or 0
-                if isFree3D(x, y, z, maxSize, occupied, clearance) then
-                    points[#points + 1] = { x = x, y = y, z = z, dx = dx, dz = dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize }
+                -- occupied тоже может служить опорой
+                if not hasSupport then
+                    for _, p in ipairs(occupied) do
+                        if math.abs(p.x - base.x) < 0.01 and math.abs(p.z - base.z) < 0.01
+                           and math.abs(p.y - supportY) < 0.01 then
+                            hasSupport = true
+                            break
+                        end
+                    end
+                end
+                if hasSupport and isFree3D(base.x, y, base.z, maxSize, occupied, clearance) then
+                    points[#points + 1] = { x = base.x, y = y, z = base.z, dx = base.dx, dz = base.dz, rotX = 0, rotY = 0, rotZ = 0, size = maxSize, ring = base.ring }
                 end
             end
         end
