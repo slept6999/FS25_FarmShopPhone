@@ -377,5 +377,29 @@ class TestOccupancyRegistry(unittest.TestCase):
         self.assertEqual(self.lua.eval("#plan.points"), 0)
 
 
+class TestHistoryCache(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+
+    def test_history_rows_are_prepared_and_cached(self):
+        self.lua.execute("""
+            FarmShopPhone.purchaseHistory = {{
+                year=0, month=1, total=120, itemNames="Сухое молоко",
+                itemCount=2, deliveryFee=10, callFee=10, total=120
+            }}
+            FarmShopPhone.historyCollapsed = {}
+            FarmShopPhone.historyRevision = 1
+            FarmShopPhone.historyRowsCache = nil
+            FarmShopPhone.getMonthName = function() return "Январь" end
+            FarmShopPhone.getText = function() return "Год" end
+            rows1 = FarmShopPhone:buildHistoryRows()
+            rows2 = FarmShopPhone:buildHistoryRows()
+        """)
+        self.assertTrue(self.lua.eval("rows1 == rows2"))
+        self.assertEqual(self.lua.eval("rows1[1].hoverId"), "history_month_0000-01")
+        self.assertEqual(self.lua.eval("rows1[2].hoverId"), "history_1")
+        self.assertEqual(self.lua.eval("rows1[2].itemLines[1]"), "Сухое молоко")
+
+
 if __name__ == "__main__":
     unittest.main()

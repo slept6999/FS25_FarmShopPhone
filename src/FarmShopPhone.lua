@@ -889,11 +889,18 @@ function FarmShopPhone:buildHistoryRows()
         local label = string.format("%s%s, %s %d",
             arrow, self:getMonthName(g.month), FarmShopPhone:getText("FSP_UI_YEAR_SHORT"),
             g.year)
-        table.insert(rows, { kind = "month", key = key, label = label, collapsed = collapsed,
+        table.insert(rows, { kind = "month", key = key, hoverId = "history_month_" .. key,
+                             label = label, collapsed = collapsed,
                              total = g.total, month = g.month, year = g.year })
         if not collapsed then
             for _, item in ipairs(g.entries) do
-                table.insert(rows, { kind = "entry", key = key, index = item.index, entry = item.entry })
+                local itemText = (item.entry.itemNames ~= nil and item.entry.itemNames ~= "")
+                    and item.entry.itemNames or "—"
+                table.insert(rows, {
+                    kind = "entry", key = key, index = item.index, entry = item.entry,
+                    hoverId = "history_" .. tostring(item.index),
+                    itemLines = self:wrapTextByChars(itemText, 32)
+                })
             end
         end
     end

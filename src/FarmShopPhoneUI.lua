@@ -513,7 +513,7 @@ function FarmShopPhone:drawPhone()
                     local entryY = hl.topY - topPad - (vi + 1) * rowH
                     local hovered = false
                     if row.kind == "month" then
-                        hovered = self.hoverId == "history_month_" .. row.key
+                        hovered = self.hoverId == row.hoverId
                         drawFilledRect(hist.innerX + 0.005, entryY, hist.innerW - 0.01,
                             rowH - 0.002, hovered and 0.20 or 0.14, hovered and 0.24 or 0.18,
                             hovered and 0.16 or 0.12, 1)
@@ -526,7 +526,7 @@ function FarmShopPhone:drawPhone()
                             0.85, 0.95, 0.45, 1)
                     else
                         local entry = row.entry
-                        hovered = self.hoverId == "history_" .. row.index
+                        hovered = self.hoverId == row.hoverId
                         local isEven = (vi % 2 == 0)
                         local bgR, bgG, bgB = 0.08, 0.10, 0.11
                         if not isEven then bgR, bgG, bgB = 0.10, 0.12, 0.14 end
@@ -560,9 +560,7 @@ function FarmShopPhone:drawPhone()
                             xFul + cFul.pad, entryY,
                             wFul - cFul.pad * 2, rowH, 0.010, 0.85, 0.9, 0.95, 1)
                         -- Товар: перенос по словам, 3 строки максимум
-                        local itemText = (entry.itemNames ~= nil and entry.itemNames ~= "")
-                            and entry.itemNames or "—"
-                        local itemLines = FarmShopPhone:wrapTextByChars(itemText, 32)
+                        local itemLines = row.itemLines or {}
                         local maxLines = math.min(2, #itemLines)
                         local lineH = 0.014
                         local blockH = maxLines * lineH
