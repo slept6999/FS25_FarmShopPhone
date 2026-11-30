@@ -32,6 +32,7 @@ Store Deliveries использовался только для изучения
 
     <extraSourceFiles>
         <sourceFile filename="src/FarmShopPhone.lua"/>
+        <sourceFile filename="src/FarmShopPhoneServices.lua"/>
         <sourceFile filename="src/FarmShopPhoneCore.lua"/>
         <sourceFile filename="src/FarmShopPhoneStores.lua"/>
         <sourceFile filename="src/FarmShopPhonePlacement.lua"/>

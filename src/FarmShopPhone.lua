@@ -691,11 +691,26 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
     for _, entry in ipairs(entries) do
         sessionTotal = sessionTotal + (entry.totalPrice or 0)
     end
-    local sessionFee = math.floor(sessionTotal * (self.deliveryRate or 0.025) + 0.5)
-    local minFee = self.deliveryMinCharge or 100
-    local capFee = self.deliveryMaxCharge or 5000
-    if sessionFee < minFee then sessionFee = minFee end
-    if sessionFee > capFee then sessionFee = capFee end
+    -- Расчёт комиссии вынесен в сервис: самовывоз всегда даёт 0,
+    -- доставка использует единую формулу с минимумом и потолком сессии.
+    local sessionFee = 0
+    if FarmShopPhoneServices ~= nil and FarmShopPhoneServices.deliveryFee ~= nil then
+        sessionFee = FarmShopPhoneServices.deliveryFee({
+            fulfillment = self.fulfillment,
+            goodsTotal = sessionTotal,
+            fees = {
+                rate = self.deliveryRate or 0.025,
+                min = self.deliveryMinCharge or 100,
+                max = self.deliveryMaxCharge or 5000
+            }
+        })
+    else
+        sessionFee = math.floor(sessionTotal * (self.deliveryRate or 0.025) + 0.5)
+        local minFee = self.deliveryMinCharge or 100
+        local capFee = self.deliveryMaxCharge or 5000
+        if sessionFee < minFee then sessionFee = minFee end
+        if sessionFee > capFee then sessionFee = capFee end
+    end
 
     local charged = financeData and financeData.delivery or 0
     if self.fulfillment ~= "delivery" or charged <= 0 then
