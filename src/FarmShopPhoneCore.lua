@@ -20,14 +20,13 @@ end
 
 --- Начинает операцию подмены мест спавна. Исходное состояние сохраняется один раз.
 function FarmShopPhone:beginSpawnOverride()
-    -- Фактическая подмена делается в applyDeliverySpawnPlace / applyPalletSpawnPlaces,
-    -- где известна целевая точка доставки. Здесь только фиксируем факт операции.
+    -- Фактическая подмена делается фасадом через адаптер apply.
     print("[FarmShopPhone][SpawnRestore] Spawn override started.")
 end
 
 --- true, если подмена мест спавна сейчас активна.
 function FarmShopPhone:isSpawnOverrideActive()
-    return self.deliveryApplied or self.palletDeliveryApplied
+    return FarmShopPhonePlacement ~= nil and FarmShopPhonePlacement.isActive()
 end
 
 --- Полный возврат мест спавна. Идемпотентно. Возвращает false, если хотя бы один
@@ -35,18 +34,6 @@ end
 function FarmShopPhone:restoreSpawnPlaces()
     if FarmShopPhonePlacement ~= nil then
         FarmShopPhonePlacement.restore()
-    end
-    local ok = true
-    if not self:restoreSpawnPlaceToOriginal() then
-        ok = false
-    end
-    if not self:restorePalletSpawnPlaces() then
-        ok = false
-    end
-
-    if not ok or self.lastRestoreConflict then
-        print("[FarmShopPhone][SpawnRestore] WARNING: не все места спавна восстановлены (конфликт с другой системой).")
-        return false
     end
 
     if not self:isSpawnOverrideActive() then
