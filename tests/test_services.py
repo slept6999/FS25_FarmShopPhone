@@ -181,5 +181,83 @@ class TestShopFacade(unittest.TestCase):
         self.assertEqual(self.lua.eval("#plan.points"), 0)
 
 
+class TestOrderFSM(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+
+    def test_fsm_accepts_full_delivery_path(self):
+        self.lua.execute("""
+            fsm = FarmShopPhoneServices.newOrderFSM()
+            a = fsm:transition("resolving")
+            b = fsm:transition("planning")
+            c = fsm:transition("executing")
+            d = fsm:transition("settled")
+            final = fsm:state()
+        """)
+        self.assertTrue(self.lua.eval("a"))
+        self.assertTrue(self.lua.eval("b"))
+        self.assertTrue(self.lua.eval("c"))
+        self.assertTrue(self.lua.eval("d"))
+        self.assertEqual(self.lua.eval("final"), "settled")
+
+    def test_fsm_rejects_second_executing_transition(self):
+        self.lua.execute("""
+            fsm = FarmShopPhoneServices.newOrderFSM()
+            fsm:transition("resolving")
+            fsm:transition("planning")
+            fsm:transition("executing")
+            duplicate = fsm:transition("executing")
+        """)
+        self.assertFalse(self.lua.eval("duplicate"))
+
+
+class TestSpawnerToken(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+
+    def test_release_is_idempotent(self):
+        self.lua.execute("""
+            calls = 0
+            FarmShopPhoneServices.Spawner.track("tok", function() calls = calls + 1 end, {})
+            r1 = FarmShopPhoneServices.Spawner.release("tok")
+            r2 = FarmShopPhoneServices.Spawner.release("tok")
+        """)
+        self.assertTrue(self.lua.eval("r1"))
+        self.assertFalse(self.lua.eval("r2"))
+        self.assertEqual(self.lua.eval("calls"), 1)
+
+    def test_apply_error_auto_releases(self):
+        self.lua.execute("""
+            released = false
+            ok, err = FarmShopPhoneServices.Spawner.apply({}, function()
+                error("boom")
+            end, function() released = true end)
+        """)
+        self.assertFalse(self.lua.eval("ok"))
+        self.assertTrue(self.lua.eval("released"))
+
+
+    def test_facade_rejects_executing_when_fsm_is_busy(self):
+        self.lua.execute("""
+            applied = false
+            fsm = FarmShopPhoneServices.newOrderFSM()
+            fsm:transition("resolving")
+            fsm:transition("planning")
+            fsm:transition("executing")
+            result = FarmShopPhoneServices.openShop({
+                fulfillment="delivery",
+                shop={kind="standard"},
+                player={x=1,y=0,z=2},
+                goodsTotal=2000,
+                fees={rate=0.025,min=100,max=5000}
+            }, {
+                fsm=fsm,
+                apply=function(plan) applied=true; return "tok" end
+            })
+        """)
+        self.assertFalse(self.lua.eval("result.ok"))
+        self.assertFalse(self.lua.eval("applied"))
+
+
 if __name__ == "__main__":
     unittest.main()

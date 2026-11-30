@@ -124,14 +124,21 @@ function FarmShopPhoneServices.openShop(request, adapters)
 
     local ctx = copyValue(request)
     local fee = FarmShopPhoneServices.deliveryFee(ctx)
+    local fsm = (adapters ~= nil and adapters.fsm) or FarmShopPhoneServices.newOrderFSM()
+    local moved, moveReason = fsm:transition("resolving")
+    if not moved then
+        return { ok = false, reason = moveReason, fsm = fsm }
+    end
 
     -- Золотой путь самовывоза: никаких резолверов, планировщиков и спавнеров.
     if ctx.fulfillment == "pickup" then
+        fsm:transition("settled")
         return {
             ok = true,
             mode = "pickup",
             deliveryFee = 0,
-            plan = { mode = "pickup", points = {} }
+            plan = { mode = "pickup", points = {} },
+            fsm = fsm
         }
     end
 
@@ -139,20 +146,25 @@ function FarmShopPhoneServices.openShop(request, adapters)
     if adapters ~= nil and adapters.resolveStore ~= nil then
         local rok, result = pcall(adapters.resolveStore, ctx)
         if not rok or result == false or (type(result) == "table" and result.ok == false) then
-            return { ok = false, reason = "не удалось определить магазин" }
+            fsm:transition("failed")
+            return { ok = false, reason = "не удалось определить магазин", fsm = fsm }
         end
         resolved = result
     end
 
+    fsm:transition("planning")
     local plan = FarmShopPhoneServices.plan(ctx)
+    fsm:transition("executing")
     local token = nil
     if adapters ~= nil and adapters.apply ~= nil then
         local aok, result = pcall(adapters.apply, plan)
         if not aok then
-            return { ok = false, reason = tostring(result) }
+            fsm:transition("failed")
+            return { ok = false, reason = tostring(result), fsm = fsm }
         end
         token = result
     end
+    fsm:transition("settled")
 
     return {
         ok = true,
@@ -160,6 +172,92 @@ function FarmShopPhoneServices.openShop(request, adapters)
         deliveryFee = fee,
         plan = plan,
         token = token,
-        resolved = resolved
+        resolved = resolved,
+        fsm = fsm
     }
+end
+
+local ALLOWED_TRANSITIONS = {
+    idle = { resolving = true, settled = true, failed = true },
+    resolving = { planning = true, settled = true, failed = true },
+    planning = { executing = true, settled = true, failed = true },
+    executing = { settled = true, failed = true },
+    settled = { idle = true },
+    failed = { idle = true }
+}
+
+--- Создаёт конечный автомат заказа. Повторный Executing запрещён.
+function FarmShopPhoneServices.newOrderFSM()
+    local state = "idle"
+    local fsm = {}
+
+    function fsm:state()
+        return state
+    end
+
+    function fsm:transition(target)
+        local allowed = ALLOWED_TRANSITIONS[state] or {}
+        if not allowed[target] then
+            return false, "недопустимый переход " .. state .. " -> " .. tostring(target)
+        end
+        state = target
+        return true, nil
+    end
+
+    function fsm:reset()
+        state = "idle"
+    end
+
+    return fsm
+end
+
+FarmShopPhoneServices.Spawner = {}
+
+local spawnerTokens = {}
+local nextTokenId = 1
+
+--- Регистрирует токен и функцию снятия брони. Повторная регистрация не перезаписывает.
+function FarmShopPhoneServices.Spawner.track(token, releaseFn, plan)
+    if token == nil then
+        token = "fsp_token_" .. tostring(nextTokenId)
+        nextTokenId = nextTokenId + 1
+    end
+    if spawnerTokens[token] == nil then
+        spawnerTokens[token] = {
+            releaseFn = releaseFn,
+            plan = plan,
+            released = false
+        }
+    end
+    return token
+end
+
+--- Идемпотентно снимает бронь по токену.
+function FarmShopPhoneServices.Spawner.release(token)
+    local entry = spawnerTokens[token]
+    if entry == nil or entry.released then
+        return false, "токен уже освобождён или неизвестен"
+    end
+    entry.released = true
+    spawnerTokens[token] = nil
+    if entry.releaseFn == nil then
+        return true, nil
+    end
+    local ok, err = pcall(entry.releaseFn, token)
+    return ok, err
+end
+
+--- Выполняет применение через pcall; при ошибке сразу снимает бронь.
+function FarmShopPhoneServices.Spawner.apply(plan, applyFn, releaseFn)
+    local ok, token = pcall(applyFn, plan)
+    if not ok then
+        if releaseFn ~= nil then
+            pcall(releaseFn, nil)
+        end
+        return false, tostring(token)
+    end
+    if token ~= nil and releaseFn ~= nil then
+        FarmShopPhoneServices.Spawner.track(token, releaseFn, plan)
+    end
+    return true, token
 end
