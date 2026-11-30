@@ -261,6 +261,13 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         return
     end
 
+    -- Паллетный спавнер загружает те же объекты с spawnEmpty=true — это не новые
+    -- покупки, а размещение уже купленного товара. Не дублируем их в истории.
+    local params = loadData ~= nil and loadData.customParameters or nil
+    if params ~= nil and params.spawnEmpty == true then
+        return
+    end
+
     local quantity = getLoadQuantity(loadData)
     local sourceFile = loadData ~= nil and loadData.storeItem ~= nil
         and loadData.storeItem.xmlFilename or nil
@@ -334,7 +341,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                 -- Движок может загружать один файл несколько раз (паллеты, техника).
                 -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
                 local duplicate = false
-                if package ~= "bag" and package ~= "bigbag" then
+                if package == "piece" then
                     local existingList = batchItems
                     self.purchaseSnapshots = self.purchaseSnapshots or {}
                     local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
