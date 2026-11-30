@@ -844,9 +844,10 @@ function FarmShopPhone:buildHistoryRows()
         local g = groups[key]
         local collapsed = self.historyCollapsed[key] == true
         local arrow = collapsed and "▶ " or "▼ "
-        local label = string.format("%s%s, %s %d (Итого: %s €)",
+        -- В плашке месяца только дата: сумма выводится отдельным правым блоком в UI.
+        local label = string.format("%s%s, %s %d",
             arrow, self:getMonthName(g.month), FarmShopPhone:getText("FSP_UI_YEAR_SHORT"),
-            g.year, tostring(math.floor(g.total + 0.5)))
+            g.year)
         table.insert(rows, { kind = "month", key = key, label = label, collapsed = collapsed,
                              total = g.total, month = g.month, year = g.year })
         if not collapsed then

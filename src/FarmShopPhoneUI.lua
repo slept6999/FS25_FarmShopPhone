@@ -518,7 +518,11 @@ function FarmShopPhone:drawPhone()
                             rowH - 0.002, hovered and 0.20 or 0.14, hovered and 0.24 or 0.18,
                             hovered and 0.16 or 0.12, 1)
                         self:drawLeftAlignedText(row.label, hist.innerX + 0.015, entryY,
-                            hist.innerW - 0.03, rowH - 0.002, 0.012,
+                            hist.innerW * 0.5, rowH - 0.002, 0.012,
+                            0.85, 0.95, 0.45, 1)
+                        -- Сумма месяца строго по правому краю — синхронно с колонкой «Итого».
+                        self:drawRightAlignedText(formatHistoryMoney(row.total),
+                            hh.colX, entryY, hh.colW, rowH - 0.002, 0.012,
                             0.85, 0.95, 0.45, 1)
                     else
                         local entry = row.entry
