@@ -20,7 +20,8 @@ end
 
 --- Начинает операцию подмены мест спавна. Исходное состояние сохраняется один раз.
 function FarmShopPhone:beginSpawnOverride()
-    self:captureOriginalSpawnPlace()
+    -- Фактическая подмена делается в applyDeliverySpawnPlace / applyPalletSpawnPlaces,
+    -- где известна целевая точка доставки. Здесь только фиксируем факт операции.
     print("[FarmShopPhone][SpawnRestore] Spawn override started.")
 end
 

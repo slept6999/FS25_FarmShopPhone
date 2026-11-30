@@ -76,8 +76,8 @@ local RING_SPAWN = {
 local function cloneSpawnPlace(source)
     local place = {}
     for key, value in pairs(source or {}) do
-        -- Узлы исходной площадки относятся к магазину, остальные поля копируем.
-        if key ~= "startNode" and key ~= "endNode" then
+        -- Все скалярные поля копируем; startNode заменим на нейтральный узел ниже.
+        if type(value) ~= "table" then
             place[key] = value
         end
     end
@@ -93,6 +93,17 @@ function FarmShopPhone:buildRingSpawnPlaces(basePlace, target, maxPlaces)
     if basePlace == nil or target == nil then
         return places
     end
+
+    -- FindPlaceTask использует place.startNode как базу для локальных координат.
+    -- Узел магазина сместил бы кольцо, поэтому создаём нейтральный узел в начале
+    -- мира: startX/Y/Z кольца тогда уже являются мировыми координатами.
+    if self.deliveryOriginNode == nil or not isAlive(self.deliveryOriginNode) then
+        self.deliveryOriginNode = createTransformGroup("FarmShopPhoneDeliveryOrigin")
+        link(self.deliveryOriginNode, getRootNode())
+        setTranslation(self.deliveryOriginNode, 0, 0, 0)
+        setRotation(self.deliveryOriginNode, 0, 0, 0)
+    end
+
     local forwardX = target.dirX or 1
     local forwardZ = target.dirZ or 0
     local perpX = target.dirPerpX or 0
@@ -108,6 +119,7 @@ function FarmShopPhone:buildRingSpawnPlaces(basePlace, target, maxPlaces)
             local dx = forwardX * cosA + perpX * sinA
             local dz = forwardZ * cosA + perpZ * sinA
             local place = cloneSpawnPlace(basePlace)
+            place.startNode = self.deliveryOriginNode
             place.startX = target[1] + dx * radius
             place.startZ = target[3] + dz * radius
             place.startY = deliveryTerrainHeight(place.startX, place.startZ) or target[2]
@@ -150,12 +162,12 @@ local function restoreSpawnList(list, backup)
 end
 
 --- Сохраняет исходную первую точку спавна магазина, если она ещё не сохранена.
-function FarmShopPhone:captureOriginalSpawnPlace()
-    if self.originalSpawnPlace ~= nil or g_currentMission == nil then
-        return
+function FarmShopPhone:captureOriginalSpawnPlace(target)
+    if g_currentMission == nil then
+        return false
     end
 
-    local list = g_currentMission ~= nil and g_currentMission.storeSpawnPlaces or nil
+    local list = g_currentMission.storeSpawnPlaces
     local base = list ~= nil and list[1] or nil
     if base == nil then
         print("[FarmShopPhone] Delivery skipped: no store spawn place on this map.")
@@ -179,6 +191,15 @@ function FarmShopPhone:captureOriginalSpawnPlace()
     print(string.format("[FarmShopPhone][Delivery] Ring delivery applied: X=%.1f Z=%.1f (%d points)",
         target[1], target[3], #ringPlaces))
     return true
+end
+
+--- Подменяет общие storeSpawnPlaces кольцом точек вокруг игрока.
+--- Вызывается для обычных магазинов (не паллетных станций).
+function FarmShopPhone:applyDeliverySpawnPlace(target)
+    if target == nil then
+        return false
+    end
+    return self:captureOriginalSpawnPlace(target)
 end
 
 --- Возвращает исходное место появления покупок.
