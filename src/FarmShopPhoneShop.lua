@@ -87,6 +87,35 @@ function FarmShopPhone:openStoreInterface(store)
     return false
 end
 
+--- Собирает явный ShopContext для сервисного фасада.
+--- Ничего не ищет «где-то в мире»: все данные фиксируются на момент вызова.
+function FarmShopPhone:buildShopRequest(store)
+    local pos = self:getPlayerPosition() or {}
+    local playerFarmId = g_localPlayer ~= nil and g_localPlayer.farmId or nil
+    return {
+        shop = {
+            id = store ~= nil and store.name or nil,
+            name = store ~= nil and store.name or nil,
+            kind = store ~= nil and store.kind or nil,
+            openMode = store ~= nil and store.openMode or nil,
+            ref = store ~= nil and (store.placeable or store.triggerObject) or nil
+        },
+        fulfillment = self.fulfillment,
+        player = {
+            x = pos[1] or 0,
+            y = pos[2] or 0,
+            z = pos[3] or 0
+        },
+        farmId = self.activeFarmId or playerFarmId or 0,
+        fees = {
+            rate = self.deliveryRate or 0.025,
+            min = self.deliveryMinCharge or 100,
+            max = self.deliveryMaxCharge or 5000
+        },
+        orderToken = self.orderToken or FarmShopPhone.orderToken or 0
+    }
+end
+
 function FarmShopPhone:openShop()
     if g_gui == nil then
         print("[FarmShopPhone][UI] GUI is not available.")
@@ -149,28 +178,62 @@ function FarmShopPhone:openShop()
         self:restoreSpawnPlaces()
     end
 
-    if self.fulfillment == "delivery" then
-        -- Этап A: без безопасного места рядом с игроком каталог не открываем.
-        if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
+    local request = self:buildShopRequest(store)
+    local fsm = self.orderFSM or FarmShopPhoneServices.newOrderFSM()
+    self.orderFSM = fsm
+    -- Новая операция начинается только из состояние idle; занятый FSM не трогаем.
+    local fsmState = fsm:state()
+    if fsmState == "settled" or fsmState == "failed" then
+        fsm:reset()
+    end
+    local resolveFailed = false
+    local facadeResult = nil
+
+    if FarmShopPhoneServices ~= nil and FarmShopPhoneServices.openShop ~= nil then
+        facadeResult = FarmShopPhoneServices.openShop(request, {
+            fsm = fsm,
+            resolveStore = function(ctx)
+                if ctx.fulfillment == "delivery" then
+                    if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
+                        resolveFailed = true
+                        return { ok = false }
+                    end
+                    self:beginSpawnOverride()
+                end
+                return { ok = true, store = store }
+            end,
+            apply = function(plan)
+                if self.fulfillment ~= "delivery" or self.deliveryTarget == nil then
+                    error("нет точки доставки")
+                end
+                if FarmShopPhonePlacement == nil then
+                    error("модуль размещения недоступен")
+                end
+                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget)
+                if not ok or result ~= true then
+                    error(tostring(failReason or result))
+                end
+                return FarmShopPhoneServices.Spawner.track(
+                    "fsp_placement_" .. tostring(self.orderToken),
+                    function() FarmShopPhonePlacement.restore() end,
+                    plan)
+            end
+        })
+    else
+        facadeResult = { ok = true, mode = self.fulfillment }
+    end
+
+    if not facadeResult.ok then
+        if resolveFailed then
             self:setOrderState(FarmShopPhone.ORDER_STATE.DELIVERY_FAILED)
             return false
         end
-
-        self:beginSpawnOverride()
-
-        local target = self.deliveryTarget
-        local applied, reason = false, "модуль размещения недоступен"
-
-        if FarmShopPhonePlacement ~= nil then
-            local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, target)
-            applied = ok and result == true
-            reason = (not ok and tostring(result)) or failReason
-        end
-
-        if not applied then
-            -- Ошибка размещения НЕ должна блокировать каталог. Открываем магазин
-            -- в режиме самовывоза и честно сообщаем причину игроку.
-            print("[FarmShopPhone][Delivery] Placement unavailable: " .. tostring(reason))
+        if self.fulfillment == "delivery" then
+            -- Размещение сорвалось, но каталог обязан открыться: уходим в самовывоз.
+            print("[FarmShopPhone][Delivery] Placement unavailable: " .. tostring(facadeResult.reason))
+            if facadeResult.token ~= nil then
+                FarmShopPhoneServices.Spawner.release(facadeResult.token)
+            end
             if FarmShopPhonePlacement ~= nil then
                 FarmShopPhonePlacement.restore()
             end
@@ -181,8 +244,12 @@ function FarmShopPhone:openShop()
                     FarmShopPhone:getText("FSP_DELIVERY_UNSAFE"), nil,
                     GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
             end
+        else
+            self:setOrderState(FarmShopPhone.ORDER_STATE.CANCELLED)
+            return false
         end
-    else
+    elseif self.fulfillment == "pickup" then
+        -- Фасад коротко замкнул путь самовывоза: старые spawn-списки не трогаем.
         self:restoreSpawnPlaces()
     end
 

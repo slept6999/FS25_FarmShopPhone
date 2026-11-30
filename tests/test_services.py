@@ -259,5 +259,84 @@ class TestSpawnerToken(unittest.TestCase):
         self.assertFalse(self.lua.eval("applied"))
 
 
+class TestShopRequestBuilder(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+        for name in ("FarmShopPhoneCore.lua", "FarmShopPhoneShop.lua"):
+            with open(os.path.join(ROOT, "src", name), encoding="utf-8-sig") as handle:
+                self.lua.execute(handle.read())
+
+    def test_build_shop_request_carries_explicit_context(self):
+        self.lua.execute("""
+            FarmShopPhone.stores = {{name="Зоомагазин", kind="palletBuying", placeable={}}}
+            FarmShopPhone.selectedStore = 1
+            FarmShopPhone.fulfillment = "delivery"
+            FarmShopPhone.orderToken = 12
+            FarmShopPhone.getPlayerPosition = function(self) return {10, 0, 20} end
+            request = FarmShopPhone:buildShopRequest(FarmShopPhone.stores[1])
+        """)
+        self.assertEqual(self.lua.eval("request.shop.name"), "Зоомагазин")
+        self.assertEqual(self.lua.eval("request.shop.kind"), "palletBuying")
+        self.assertEqual(self.lua.eval("request.fulfillment"), "delivery")
+        self.assertEqual(self.lua.eval("request.player.x"), 10)
+        self.assertEqual(self.lua.eval("request.orderToken"), 12)
+
+
+    def test_open_shop_delegates_to_facade_and_honors_rejection(self):
+        self.lua.execute("""
+            g_gui = {}
+            FarmShopPhone.stores = {{name="Зоомагазин", kind="palletBuying", canOpenInterface=true}}
+            FarmShopPhone.selectedStore = 1
+            FarmShopPhone.fulfillment = "pickup"
+            FarmShopPhone.orderToken = 3
+            FarmShopPhone.canAffordCallFee = function() return true, nil end
+            FarmShopPhone.setOrderState = function() end
+            FarmShopPhone.notifyDeliveryError = function() end
+            FarmShopPhone.restoreSpawnPlaces = function() end
+            FarmShopPhone.isSpawnOverrideActive = function() return false end
+            FarmShopPhone.getPlayerPosition = function() return {10, 0, 20} end
+            FarmShopPhone.openStoreInterface = function() storeInterfaceCalled = true; return true end
+            FarmShopPhone.chargeCallFee = function() return true, "ok", 10 end
+            FarmShopPhone.unlockPlayerInput = function() end
+            FarmShopPhone.playerMovedDistance = function() return 0 end
+            FarmShopPhone.getCurrentFarmBalance = function() return 100000 end
+            facadeCalled = false
+            FarmShopPhoneServices.openShop = function(request, adapters)
+                facadeCalled = true
+                return {ok=false, reason="blocked"}
+            end
+            opened = FarmShopPhone:openShop()
+        """)
+        self.assertTrue(self.lua.eval("facadeCalled"))
+        self.assertFalse(self.lua.eval("opened"))
+        self.assertIsNone(self.lua.eval("storeInterfaceCalled"))
+
+
+    def test_second_open_shop_resets_fsm(self):
+        self.lua.execute("""
+            g_gui = {}
+            FarmShopPhone.stores = {{name="Зоомагазин", kind="palletBuying", canOpenInterface=true}}
+            FarmShopPhone.selectedStore = 1
+            FarmShopPhone.fulfillment = "pickup"
+            FarmShopPhone.orderToken = 3
+            FarmShopPhone.canAffordCallFee = function() return true, nil end
+            FarmShopPhone.setOrderState = function() end
+            FarmShopPhone.notifyDeliveryError = function() end
+            FarmShopPhone.restoreSpawnPlaces = function() end
+            FarmShopPhone.isSpawnOverrideActive = function() return false end
+            FarmShopPhone.getPlayerPosition = function() return {10, 0, 20} end
+            FarmShopPhone.openStoreInterface = function() return true end
+            FarmShopPhone.chargeCallFee = function() return true, "ok", 10 end
+            FarmShopPhone.unlockPlayerInput = function() end
+            FarmShopPhone.playerMovedDistance = function() return 0 end
+            FarmShopPhone.getCurrentFarmBalance = function() return 100000 end
+            FarmShopPhone.orderFSM = nil
+            first = FarmShopPhone:openShop()
+            second = FarmShopPhone:openShop()
+        """)
+        self.assertTrue(self.lua.eval("first"))
+        self.assertTrue(self.lua.eval("second"))
+
+
 if __name__ == "__main__":
     unittest.main()
