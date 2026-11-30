@@ -437,6 +437,18 @@ class TestLegacyRemoval(unittest.TestCase):
         self.assertNotEqual(self.lua.eval("x1"), self.lua.eval("x2"))
         self.assertNotEqual(self.lua.eval("z1"), self.lua.eval("z2"))
 
+    def test_build_ring_without_isAlive_global(self):
+        self.lua.execute("""
+            isAlive = nil
+            FarmShopPhone.deliveryOriginNode = {name="existing"}
+            base = {startX=1,startY=0,startZ=1,rotX=0,rotY=0,rotZ=0,
+                    dirX=1,dirY=0,dirZ=0,startNode=7,width=2,length=3}
+            target = {10,0,20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1}
+            points = FarmShopPhone:buildRingSpawnPlaces(base, target, 4)
+        """)
+        self.assertEqual(self.lua.eval("#points"), 4)
+        self.assertIsNotNone(self.lua.eval("points[1].startNode"))
+
 
 class TestStackedPlacement(unittest.TestCase):
     def setUp(self):

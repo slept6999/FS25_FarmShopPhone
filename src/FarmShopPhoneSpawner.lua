@@ -47,7 +47,8 @@ function FarmShopPhone:buildRingSpawnPlaces(basePlace, target, maxPlaces)
     -- FindPlaceTask использует place.startNode как базу для локальных координат.
     -- Узел магазина сместил бы кольцо, поэтому создаём нейтральный узел в начале
     -- мира: startX/Y/Z кольца тогда уже являются мировыми координатами.
-    if self.deliveryOriginNode == nil or not isAlive(self.deliveryOriginNode) then
+    if self.deliveryOriginNode == nil
+        or (isAlive ~= nil and not isAlive(self.deliveryOriginNode)) then
         self.deliveryOriginNode = createTransformGroup("FarmShopPhoneDeliveryOrigin")
         link(self.deliveryOriginNode, getRootNode())
         setTranslation(self.deliveryOriginNode, 0, 0, 0)
