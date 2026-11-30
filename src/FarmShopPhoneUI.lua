@@ -517,8 +517,8 @@ function FarmShopPhone:drawPhone()
                         drawFilledRect(hist.innerX + 0.005, entryY, hist.innerW - 0.01,
                             rowH - 0.002, hovered and 0.20 or 0.14, hovered and 0.24 or 0.18,
                             hovered and 0.16 or 0.12, 1)
-                        self:drawLeftAlignedText(row.label, hist.innerX + 0.015, entryY,
-                            hist.innerW * 0.5, rowH - 0.002, 0.012,
+                        self:drawCenteredText(row.label, hist.innerX + 0.005, entryY,
+                            hist.innerW - 0.01, rowH - 0.002, 0.012,
                             0.85, 0.95, 0.45, 1)
                         -- Сумма месяца строго по правому краю — синхронно с колонкой «Итого».
                         self:drawRightAlignedText(formatHistoryMoney(row.total),
@@ -670,15 +670,20 @@ function FarmShopPhone:drawPhone()
         end
 
         if hintActive then
-            local warnW = math.min(hist.innerW - 0.04, 0.34)
+            -- Короткая подпись строго над кнопкой и внутри нижней плашки.
+            local warnW = math.min(hist.innerW - 0.04, 0.26)
+            local warnH = 0.018
             local buttonCenter = hf.clearX + hf.clearW * 0.5
             local warnX = buttonCenter - warnW * 0.5
-            warnX = math.max(hist.innerX + 0.02,
-                math.min(warnX, hist.innerX + hist.innerW - 0.02 - warnW))
+            local minX = hist.innerX + 0.02
+            local maxX = hist.innerX + hist.innerW - 0.02 - warnW
+            warnX = math.max(minX, math.min(warnX, maxX))
+            local footerTop = hist.footerY + hist.footerH
+            local warnY = math.min(hf.clearY + hf.clearH + 0.004,
+                footerTop - warnH - 0.002)
             setTextColor(0.95, 0.85, 0.29, 1)
             self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_CLEAR_HOLD"),
-                warnX, hf.clearY + hf.clearH + 0.006,
-                warnW, 0.02, 0.0105, 0.95, 0.85, 0.29, 1)
+                warnX, warnY, warnW, warnH, 0.0105, 0.95, 0.85, 0.29, 1)
             setTextColor(1, 1, 1, 1)
         end
         if holdMs > 0 then

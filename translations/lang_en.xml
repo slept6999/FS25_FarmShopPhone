@@ -36,7 +36,7 @@
         <text name="FSP_UI_HISTORY" text="PURCHASE HISTORY" />
         <text name="FSP_UI_HISTORY_TITLE" text="Purchase history" />
         <text name="FSP_UI_HISTORY_CLOSE" text="Close" />
-        <text name="FSP_UI_HISTORY_CLEAR_HOLD" text="Press and hold to clear" />
+        <text name="FSP_UI_HISTORY_CLEAR_HOLD" text="Hold to clear" />
         <text name="FSP_UI_HISTORY_CLEAR_HOLDING" text="Keep holding!" />
         <text name="FSP_UI_HISTORY_CLEAR_LABEL" text="Clear" />
         <text name="FSP_UI_HISTORY_CLEAR_LABEL_2" text="history" />

@@ -315,10 +315,10 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                 if package == "piece" then
                     package = detectPackageType(object)
                 end
-                -- Паллетный спавнер может загружать один и тот же файл несколько раз.
-                -- Мешки без MIP — это реальные отдельные единицы, их не схлопываем.
+                -- Движок может загружать один файл несколько раз (паллеты, техника).
+                -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
                 local duplicate = false
-                if package == "pallet" then
+                if package ~= "bag" and package ~= "bigbag" then
                     local existingList = batchItems
                     self.purchaseSnapshots = self.purchaseSnapshots or {}
                     local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
