@@ -476,5 +476,24 @@ class TestStackedPlacement(unittest.TestCase):
         self.assertEqual(self.lua.eval("plan.points[1].y"), 1.2)
 
 
+class TestCyclicRequestRef(unittest.TestCase):
+    def setUp(self):
+        self.lua = load_service()
+
+    def test_open_shop_survives_cyclic_shop_reference(self):
+        self.lua.execute("""
+            ref = {}
+            ref.self = ref
+            request = {
+                fulfillment="pickup",
+                shop={kind="standard", ref=ref},
+                player={x=1,y=0,z=2}
+            }
+            result = FarmShopPhoneServices.openShop(request, {})
+        """)
+        self.assertTrue(self.lua.eval("result.ok"))
+        self.assertEqual(self.lua.eval("result.mode"), "pickup")
+
+
 if __name__ == "__main__":
     unittest.main()

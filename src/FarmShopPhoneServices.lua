@@ -125,13 +125,28 @@ function FarmShopPhoneServices.plan(ctx)
     return { mode = "delivery", points = points }
 end
 
-local function copyValue(value)
+local OPAQUE_REQUEST_KEYS = {
+    ref = true,
+    placeable = true,
+    triggerObject = true,
+    rootNode = true
+}
+
+local function copyValue(value, depth)
     if type(value) ~= "table" then
+        return value
+    end
+    if depth ~= nil and depth > 4 then
         return value
     end
     local result = {}
     for key, item in pairs(value) do
-        result[key] = copyValue(item)
+        -- Игровые объекты содержат циклы и не являются данными контракта.
+        if OPAQUE_REQUEST_KEYS[key] then
+            result[key] = item
+        else
+            result[key] = copyValue(item, (depth or 0) + 1)
+        end
     end
     return result
 end
