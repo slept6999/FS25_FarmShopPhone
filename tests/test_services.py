@@ -175,7 +175,7 @@ class TestShopFacade(unittest.TestCase):
                 player={x=10,y=0,z=20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1},
                 items={{size={w=2,h=1,l=2},count=1}},
                 layout={radii={4}, slots={1}, maxLayers=0},
-                occupied={{x=14,y=0,z=20}},
+                occupied={{x=14,y=0,z=20, width=2, height=1, length=2}},
                 clearance=1.0
             }
             plan = FarmShopPhoneServices.plan(ctx)
@@ -463,19 +463,20 @@ class TestStackedPlacement(unittest.TestCase):
                 player={x=10,y=0,z=20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1},
                 items={{size={w=2,h=1.2,l=2},count=2}},
                 layout={radii={4},slots={1},maxLayers=2,layerHeight=1.2},
-                occupied={{x=14,y=0,z=20}},
+                occupied={{x=14,y=0,z=20, width=2, height=1.2, length=2}},
                 clearance=1.0
             }
             plan = FarmShopPhoneServices.plan(ctx)
         """)
         self.assertEqual(self.lua.eval("#plan.points"), 2)
+        # Ground occupied (y=0), so first item at layer 1 (y=1.2), second at layer 2 (y=2.4)
         self.assertEqual(self.lua.eval("plan.points[1].y"), 1.2)
         self.assertEqual(self.lua.eval("plan.points[2].y"), 2.4)
         self.assertEqual(self.lua.eval("plan.points[1].x"), self.lua.eval("plan.points[2].x"))
 
     def test_occupancy_distinguishes_layers(self):
         self.lua.execute("""
-            FarmShopPhoneServices.Occupancy.add({{x=14,y=0,z=20}})
+            FarmShopPhoneServices.Occupancy.add({{x=14,y=0,z=20, width=2, height=1.2, length=2}})
             ctx = {
                 fulfillment="delivery",
                 player={x=10,y=0,z=20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1},
@@ -487,6 +488,7 @@ class TestStackedPlacement(unittest.TestCase):
             plan = FarmShopPhoneServices.plan(ctx)
         """)
         self.assertEqual(self.lua.eval("#plan.points"), 1)
+        # New algorithm: ground occupied, so item placed on layer 1 (y=1.2)
         self.assertEqual(self.lua.eval("plan.points[1].y"), 1.2)
 
 

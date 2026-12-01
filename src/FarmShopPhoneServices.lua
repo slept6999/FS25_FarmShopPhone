@@ -204,13 +204,20 @@ local function computeMaxItemHeight(items)
 end
 
 --- Строит общий список слотов для текущего радиуса (одинаковый для всех типов палет)
-local function buildRingSlots(player, R, dirX, dirZ, perpX, perpZ, terrainHeightFn, maxPalletWidth, clearance)
+local function buildRingSlots(player, R, dirX, dirZ, perpX, perpZ, terrainHeightFn, maxPalletWidth, clearance, slotCount)
     local slots = {}
-    -- Используем минимальную ширину среди палет для расчёта углового шага
-    -- (чтобы гарантировать, что ЛЮБАЯ палета влезет в слот)
-    local minChord = maxPalletWidth + clearance
-    local angleStep = 2 * math.asin(math.min(1, minChord / (2 * R)))
-    local maxSlots = math.floor(2 * math.pi / angleStep)
+    -- Если задано количество слотов, используем его; иначе вычисляем автоматически
+    local maxSlots, angleStep
+    if slotCount and slotCount > 0 then
+        maxSlots = slotCount
+        angleStep = 2 * math.pi / maxSlots
+    else
+        -- Используем минимальную ширину среди палет для расчёта углового шага
+        -- (чтобы гарантировать, что ЛЮБАЯ палета влезет в слот)
+        local minChord = maxPalletWidth + clearance
+        angleStep = 2 * math.asin(math.min(1, minChord / (2 * R)))
+        maxSlots = math.floor(2 * math.pi / angleStep)
+    end
 
     for slot = 0, maxSlots - 1 do
         local angle = slot * angleStep
@@ -324,14 +331,48 @@ function FarmShopPhoneServices.plan(ctx)
 
     -- 1. Собираем ВСЕ кольца до maxRadius
     local allRings = {}
-    local R = math.sqrt(typeList[1].width^2 + typeList[1].length^2) * 0.5 + 1.0
-    local ringStep = math.max(typeList[1].width, typeList[1].length) + clearance
 
-    while R <= maxRadius do
-        local ringSlots = buildRingSlots(player, R, dirX, dirZ, perpX, perpZ, terrainHeightFn, maxWidth, clearance)
-        for _, slot in ipairs(ringSlots) do slot.ring = R end
-        table.insert(allRings, { radius = R, slots = ringSlots })
-        R = R + ringStep
+    -- Используем radii из layout, если заданы, иначе вычисляем автоматически
+    local radii = layout.radii
+    local slots = layout.slots
+    local maxRadius = ctx.maxRadius or 15.0
+
+    if radii and #radii > 0 then
+        -- Используем заданные радиусы
+        for i, R in ipairs(radii) do
+            if R > maxRadius then break end
+            local slotCount = nil
+            if slots then
+                if type(slots) == "table" then
+                    slotCount = slots[i] or slots[1]
+                else
+                    slotCount = slots
+                end
+            end
+            local ringSlots = buildRingSlots(player, R, dirX, dirZ, perpX, perpZ, terrainHeightFn, maxWidth, clearance, slotCount)
+            for _, slot in ipairs(ringSlots) do slot.ring = R end
+            table.insert(allRings, { radius = R, slots = ringSlots })
+        end
+    else
+        -- Автоматический расчёт радиусов (как было раньше)
+        local R = math.sqrt(typeList[1].width^2 + typeList[1].length^2) * 0.5 + 1.0
+        local ringStep = math.max(typeList[1].width, typeList[1].length) + clearance
+
+        while R <= maxRadius do
+            local slotCount = nil
+            if slots then
+                if type(slots) == "table" then
+                    -- Для автоматического режима используем первый элемент или значение по умолчанию
+                    slotCount = slots[1]
+                else
+                    slotCount = slots
+                end
+            end
+            local ringSlots = buildRingSlots(player, R, dirX, dirZ, perpX, perpZ, terrainHeightFn, maxWidth, clearance, slotCount)
+            for _, slot in ipairs(ringSlots) do slot.ring = R end
+            table.insert(allRings, { radius = R, slots = ringSlots })
+            R = R + ringStep
+        end
     end
 
     -- 1. СНАЧАЛА размещаем на земле (Layer 0) во ВСЕХ кольцах
