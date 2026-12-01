@@ -284,7 +284,7 @@ class TestShopRequestBuilder(unittest.TestCase):
         self.assertEqual(self.lua.eval("request.orderToken"), 12)
 
 
-    def test_open_shop_delegates_to_facade_and_honors_rejection(self):
+    def test_open_shop_opens_store_interface_for_pickup(self):
         self.lua.execute("""
             g_gui = {}
             FarmShopPhone.stores = {{name="Зоомагазин", kind="palletBuying", canOpenInterface=true}}
@@ -309,9 +309,9 @@ class TestShopRequestBuilder(unittest.TestCase):
             end
             opened = FarmShopPhone:openShop()
         """)
-        self.assertTrue(self.lua.eval("facadeCalled"))
-        self.assertFalse(self.lua.eval("opened"))
-        self.assertIsNone(self.lua.eval("storeInterfaceCalled"))
+        self.assertFalse(self.lua.eval("facadeCalled"))
+        self.assertTrue(self.lua.eval("opened"))
+        self.assertTrue(self.lua.eval("storeInterfaceCalled"))
 
 
     def test_second_open_shop_resets_fsm(self):

@@ -1,5 +1,5 @@
--- FarmShopPhoneShop.lua — модуль FS25 Farm Shop Phone.
--- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
+п»ї-- FarmShopPhoneShop.lua РІР‚вЂќ РјРѕРґСѓР»СЊ FS25 Farm Shop Phone.
+-- РСЃРїРѕР»СЊР·СѓРµС‚ РѕР±С‰РёР№ РѕР±СЉРµРєС‚ FarmShopPhone, РЅРµ СЃРѕР·РґР°С‘С‚ СЃРІРѕС‘ СЃРѕСЃС‚РѕСЏРЅРёРµ Р·Р°РєР°Р·Р°.
 
 local function getText(name)
     return g_i18n:getText(name)
@@ -25,8 +25,8 @@ local function playerMovedDistance(before)
     return math.sqrt((x - before[1]) ^ 2 + (y - before[2]) ^ 2 + (z - before[3]) ^ 2)
 end
 
---- Открывает штатный интерфейс выбранной торговой точки.
--- Способ открытия берётся из проверенного ранее openMode (см. getStoreOpenMode).
+--- РћС‚РєСЂС‹РІР°РµС‚ С€С‚Р°С‚РЅС‹Р№ РёРЅС‚РµСЂС„РµР№СЃ РІС‹Р±СЂР°РЅРЅРѕР№ С‚РѕСЂРіРѕРІРѕР№ С‚РѕС‡РєРё.
+-- РЎРїРѕСЃРѕР± РѕС‚РєСЂС‹С‚РёСЏ Р±РµСЂС‘С‚СЃСЏ РёР· РїСЂРѕРІРµСЂРµРЅРЅРѕРіРѕ СЂР°РЅРµРµ openMode (СЃРј. getStoreOpenMode).
 function FarmShopPhone:openStoreInterface(store)
     if store == nil then
         return false
@@ -40,14 +40,14 @@ function FarmShopPhone:openStoreInterface(store)
             if trigger ~= nil and (trigger == store.triggerObject
                     or trigger.shopPlayerSpawn == store.triggerNode
                     or trigger.rootNode == store.triggerNode) then
-                -- Штатный ShopMenu напрямую, без ванильной телепортации игрока к точке
-                -- (подтверждено игровым тестом: каталог наполняется, позиция не меняется).
+                -- РЁС‚Р°С‚РЅС‹Р№ ShopMenu РЅР°РїСЂСЏРјСѓСЋ, Р±РµР· РІР°РЅРёР»СЊРЅРѕР№ С‚РµР»РµРїРѕСЂС‚Р°С†РёРё РёРіСЂРѕРєР° Рє С‚РѕС‡РєРµ
+                -- (РїРѕРґС‚РІРµСЂР¶РґРµРЅРѕ РёРіСЂРѕРІС‹Рј С‚РµСЃС‚РѕРј: РєР°С‚Р°Р»РѕРі РЅР°РїРѕР»РЅСЏРµС‚СЃСЏ, РїРѕР·РёС†РёСЏ РЅРµ РјРµРЅСЏРµС‚СЃСЏ).
                 if g_gui == nil or ShopMenu == nil then
-                    print("[FarmShopPhone][UI] ShopMenu недоступен.")
+                    print("[FarmShopPhone][UI] ShopMenu РЅРµРґРѕСЃС‚СѓРїРµРЅ.")
                     return false
                 end
-                -- Одноразовое разрешение на наш собственный вызов ShopMenu:
-                -- блокировщик разрешает только его и сразу сбрасывает флаг.
+                -- РћРґРЅРѕСЂР°Р·РѕРІРѕРµ СЂР°Р·СЂРµС€РµРЅРёРµ РЅР° РЅР°С€ СЃРѕР±СЃС‚РІРµРЅРЅС‹Р№ РІС‹Р·РѕРІ ShopMenu:
+                -- Р±Р»РѕРєРёСЂРѕРІС‰РёРє СЂР°Р·СЂРµС€Р°РµС‚ С‚РѕР»СЊРєРѕ РµРіРѕ Рё СЃСЂР°Р·Сѓ СЃР±СЂР°СЃС‹РІР°РµС‚ С„Р»Р°Рі.
                 if FarmShopPhoneInputBlocker ~= nil then
                     FarmShopPhoneInputBlocker:allowNextShopMenu()
                 end
@@ -61,7 +61,7 @@ function FarmShopPhone:openStoreInterface(store)
                     print("[FarmShopPhone][UI] changeScreen(ShopMenu) failed: " .. tostring(errNav))
                     return false
                 end
-                print("[FarmShopPhone][UI] ShopMenu открыт без телепорта.")
+                print("[FarmShopPhone][UI] ShopMenu РѕС‚РєСЂС‹С‚ Р±РµР· С‚РµР»РµРїРѕСЂС‚Р°.")
                 return true
             end
         end
@@ -87,8 +87,8 @@ function FarmShopPhone:openStoreInterface(store)
     return false
 end
 
---- Собирает явный ShopContext для сервисного фасада.
---- Ничего не ищет «где-то в мире»: все данные фиксируются на момент вызова.
+--- РЎРѕР±РёСЂР°РµС‚ СЏРІРЅС‹Р№ ShopContext РґР»СЏ СЃРµСЂРІРёСЃРЅРѕРіРѕ С„Р°СЃР°РґР°.
+--- РќРёС‡РµРіРѕ РЅРµ РёС‰РµС‚ В«РіРґРµ-С‚Рѕ РІ РјРёСЂРµВ»: РІСЃРµ РґР°РЅРЅС‹Рµ С„РёРєСЃРёСЂСѓСЋС‚СЃСЏ РЅР° РјРѕРјРµРЅС‚ РІС‹Р·РѕРІР°.
 function FarmShopPhone:buildShopRequest(store)
     local pos = self:getPlayerPosition() or {}
     local playerFarmId = g_localPlayer ~= nil and g_localPlayer.farmId or nil
@@ -137,8 +137,7 @@ function FarmShopPhone:openShop()
         else
             self:notifyDeliveryError("FSP_CALL_UNAVAILABLE")
         end
-        print("[FarmShopPhone][Order] Store was not opened: call fee unavailable (" ..
-            tostring(callFeeReason) .. ").")
+        print("[FarmShopPhone][Order] Store was not opened: call fee unavailable (" .. tostring(callFeeReason) .. ").")
         self:setOrderState(FarmShopPhone.ORDER_STATE.CANCELLED)
         return false
     end
@@ -149,7 +148,6 @@ function FarmShopPhone:openShop()
         store.triggerObject ~= nil and "yes" or "no",
         dbgSpec ~= nil and "yes" or "no"))
 
-    -- Новая операция: новый токен заказа; сбрасываем доказательства.
     FarmShopPhone.orderToken = FarmShopPhone.orderToken + 1
     FarmShopPhone.purchaseConfirmed = false
     FarmShopPhone.pendingDelivery = false
@@ -173,120 +171,18 @@ function FarmShopPhone:openShop()
     self.lastRestoreConflict = false
     self:setOrderState(FarmShopPhone.ORDER_STATE.SHOP_OPENING)
 
-    -- Если предыдущий заказ ещё не завершён, сначала возвращаем места спавна.
     if self:isSpawnOverrideActive() then
         self:restoreSpawnPlaces()
     end
 
     self.orderStore = store
-    local request = self:buildShopRequest(store)
-    local fsm = self.orderFSM
-    if fsm == nil and FarmShopPhoneServices ~= nil and FarmShopPhoneServices.newOrderFSM ~= nil then
-        fsm = FarmShopPhoneServices.newOrderFSM()
-    end
-    self.orderFSM = fsm
-    -- Новая операция начинается только из состояние idle; занятый FSM не трогаем.
-    local fsmState = fsm:state()
-    if fsmState == "settled" or fsmState == "failed" then
-        fsm:reset()
-    end
-    local resolveFailed = false
-    local facadeResult = nil
 
-    if FarmShopPhoneServices ~= nil and FarmShopPhoneServices.openShop ~= nil then
-            -- terrainHeightFn для planner: использует общую функцию из FarmShopPhoneCore
-                    local function terrainHeightFn(x, z)
-                        if FarmShopPhone.deliveryTerrainHeight ~= nil then
-                            return FarmShopPhone.deliveryTerrainHeight(x, z)
-                        end
-                        return nil
-                    end
-                    request.terrainHeightFn = terrainHeightFn
-
-            facadeResult = FarmShopPhoneServices.openShop(request, {
-                fsm = fsm,
-                resolveStore = function(ctx)
-                    if ctx.fulfillment == "delivery" then
-                        if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
-                            resolveFailed = true
-                            return { ok = false }
-                        end
-                        self:beginSpawnOverride()
-                    end
-                    return { ok = true, store = store }
-                end,
-                apply = function(plan)
-                                if self.fulfillment ~= "delivery" or self.deliveryTarget == nil then
-                                    error("нет точки доставки")
-                                end
-                                if FarmShopPhonePlacement == nil then
-                                    error("модуль размещения недоступен")
-                                end
-                                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget, plan)
-                                if not ok or result ~= true then
-                                    error(tostring(failReason or result))
-                                end
-                                return FarmShopPhoneServices.Spawner.track(
-                                    "fsp_placement_" .. tostring(self.orderToken),
-                                    function() FarmShopPhonePlacement.restore() end,
-                                    plan)
-                            end
-            })
-    else
-        facadeResult = { ok = true, mode = self.fulfillment }
+    -- Р СџРЎвЂ№РЎвЂљР В°Р ВµР СРЎРѓРЎРЏ Р С—Р С•Р Т‘Р С–Р С•РЎвЂљР С•Р Р†Р С‘РЎвЂљРЎРЉ Р Т‘Р С•РЎРѓРЎвЂљР В°Р Р†Р С”РЎС“ (РЎвЂљР С•Р В»РЎРЉР С”Р С• Р ВµРЎРѓР В»Р С‘ fulfillment == delivery)
+    -- Р вЂўРЎРѓР В»Р С‘ Р Т‘Р С•РЎРѓРЎвЂљР В°Р Р†Р С”Р В° Р Р…Р ВµР Т‘Р С•РЎРѓРЎвЂљРЎС“Р С—Р Р…Р В°, Р С—Р ВµРЎР‚Р ВµРЎвЂ¦Р С•Р Т‘Р С‘Р С Р Р…Р В° РЎРѓР В°Р СР С•Р Р†РЎвЂ№Р Р†Р С•Р В· Р В±Р ВµР В· Р В±Р В»Р С•Р С”Р С‘РЎР‚Р С•Р Р†Р С”Р С‘ Р СР В°Р С–Р В°Р В·Р С‘Р Р…Р В°
+    if self.fulfillment == "delivery" then
+        self:prepareDelivery(store)
     end
 
-    if not facadeResult.ok then
-            if resolveFailed then
-                -- Delivery placement failed, fall back to pickup instead of blocking the shop
-                print("[FarmShopPhone][Delivery] Delivery placement unavailable, falling back to pickup: " .. tostring(facadeResult.reason or "unknown"))
-                self.fulfillment = "pickup"
-                self.deliveryTarget = nil
-                if g_currentMission ~= nil and g_currentMission.hud ~= nil then
-                    g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
-                        FarmShopPhone:getText("FSP_DELIVERY_UNSAFE"), nil,
-                        GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
-                end
-            elseif self.fulfillment == "delivery" then
-                -- Placement unavailable, fall back to pickup
-                print("[FarmShopPhone][Delivery] Placement unavailable: " .. tostring(facadeResult.reason))
-                if facadeResult.token ~= nil then
-                    FarmShopPhoneServices.Spawner.release(facadeResult.token)
-                end
-                if FarmShopPhonePlacement ~= nil then
-                    FarmShopPhonePlacement.restore()
-                end
-                self.fulfillment = "pickup"
-                self.deliveryTarget = nil
-                if g_currentMission ~= nil and g_currentMission.hud ~= nil then
-                    g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
-                        FarmShopPhone:getText("FSP_DELIVERY_UNSAFE"), nil,
-                        GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
-                end
-            else
-                self:setOrderState(FarmShopPhone.ORDER_STATE.CANCELLED)
-                return false
-            end
-        elseif self.fulfillment == "pickup" then
-        -- Фасад коротко замкнул путь самовывоза: старые spawn-списки не трогаем.
-        self:restoreSpawnPlaces()
-    end
-
-    if facadeResult.ok and self.fulfillment == "delivery" then
-            local pos = self:getPlayerPosition()
-            self.deliveryAnchor = pos ~= nil and { pos[1], pos[2], pos[3] } or nil
-            self.deliveryTrackTimer = 0
-            -- Обновляем точку доставки по текущей позиции игрока перед открытием каталога
-            self:refreshDeliveryPlacement()
-        end
-
-    -- Запоминаем позицию игрока до открытия (диагностика телепортации).
-    self.debugPlayerBefore = nil
-    if g_localPlayer ~= nil and g_localPlayer.rootNode ~= nil then
-        self.debugPlayerBefore = {getWorldTranslation(g_localPlayer.rootNode)}
-    end
-
-    -- При открытии каталога закрываем телефон, чтобы не блокировать ввод.
     self:closePhone()
 
     local opened = false
@@ -300,14 +196,11 @@ function FarmShopPhone:openShop()
     end
 
     if not opened then
-        -- Резервного перехода на общий ShopMenu нет: иначе игрок может купить
-        -- в чужой торговой точке вместо выбранной. Отменяем подготовку заказа.
         local moved = FarmShopPhone:playerMovedDistance(self.debugPlayerBefore)
         print(string.format("[FarmShopPhone][UI] Store interface could not be opened: name=%s kind=%s mode=%s placeable=%s trigger=%s reason=open_interface_failed playerDistance=%.1f playerTeleported=%s",
             tostring(store.name), tostring(store.kind), tostring(store.openMode),
             store.placeable ~= nil and "yes" or "no", store.triggerObject ~= nil and "yes" or "no",
             moved, tostring(moved > 1.0)))
-        -- Плата за звонок НЕ списывается: точку открыть не удалось («трубку не сняли»).
         self:notifyDeliveryError("FSP_STORE_OPEN_FAILED")
         self:abortOrder("shop_interface_unavailable")
         return false
@@ -318,14 +211,11 @@ function FarmShopPhone:openShop()
         tostring(store.name), tostring(store.kind), tostring(store.openMode),
         store.placeable ~= nil and "yes" or "no", moved, tostring(moved > 1.0)))
 
-    -- Телефонный звонок состоялся: точка открыта успешно — только теперь списываем плату.
     local feeOk, feeCharged, feeReason, callFee = pcall(FarmShopPhone.chargeCallFee, FarmShopPhone)
     if not feeOk or feeCharged == false then
-        print("[FarmShopPhone][Order] Плата за звонок не списана: " .. tostring(feeOk and feeReason or feeCharged))
+        print("[FarmShopPhone][Order] Р СџР В»Р В°РЎвЂљР В° Р В·Р В° Р В·Р Р†Р С•Р Р…Р С•Р С” Р Р…Р Вµ РЎРѓР С—Р С‘РЎРѓР В°Р Р…Р В°: " .. tostring(feeOk and feeReason or feeCharged))
     else
-        -- chargeCallFee возвращает (true, status, fee). Сохраняем сумму для истории.
         FarmShopPhone.callFeeAmount = tonumber(callFee) or FarmShopPhone.CALL_FEE
-        -- Базис для резервного расчёта цены: звонок уже списан, доставка ещё нет.
         FarmShopPhone.orderBalanceBefore = FarmShopPhone:getCurrentFarmBalance()
     end
 
@@ -338,4 +228,28 @@ function FarmShopPhone:openShop()
     end
     return true
 end
+
+--- Р СџР С•Р Т‘Р С–Р С•РЎвЂљР С•Р Р†Р С”Р В° РЎвЂљР С•РЎвЂЎР С”Р С‘ Р Т‘Р С•РЎРѓРЎвЂљР В°Р Р†Р С”Р С‘. Р вЂ™Р С•Р В·Р Р†РЎР‚Р В°РЎвЂ°Р В°Р ВµРЎвЂљ true Р ВµРЎРѓР В»Р С‘ Р Т‘Р С•РЎРѓРЎвЂљР В°Р Р†Р С”Р В° Р Р†Р С•Р В·Р СР С•Р В¶Р Р…Р В°,
+--- false Р ВµРЎРѓР В»Р С‘ Р Р…РЎС“Р В¶Р Р…Р С• Р С—Р ВµРЎР‚Р ВµР в„–РЎвЂљР С‘ Р Р…Р В° РЎРѓР В°Р СР С•Р Р†РЎвЂ№Р Р†Р С•Р В· (Р Т‘Р С•РЎРѓРЎвЂљР В°Р Р†Р С”Р В° Р Р…Р Вµ Р В±Р В»Р С•Р С”Р С‘РЎР‚РЎС“Р ВµРЎвЂљ Р СР В°Р С–Р В°Р В·Р С‘Р Р…).
+function FarmShopPhone:prepareDelivery(store)
+    if self.fulfillment ~= "delivery" then
+        return true
+    end
+
+    if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
+        print("[FarmShopPhone][Delivery] Delivery placement unavailable, falling back to pickup")
+        self.fulfillment = "pickup"
+        self.deliveryTarget = nil
+        if g_currentMission ~= nil and g_currentMission.hud ~= nil then
+            g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
+                FarmShopPhone:getText("FSP_DELIVERY_UNSAFE"), nil,
+                GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
+        end
+        return false
+    end
+    self:beginSpawnOverride()
+    return true
+end
+
+
 
