@@ -309,7 +309,7 @@ class TestShopRequestBuilder(unittest.TestCase):
             end
             opened = FarmShopPhone:openShop()
         """)
-        self.assertFalse(self.lua.eval("facadeCalled"))
+        self.assertTrue(self.lua.eval("facadeCalled"))
         self.assertTrue(self.lua.eval("opened"))
         self.assertTrue(self.lua.eval("storeInterfaceCalled"))
 
