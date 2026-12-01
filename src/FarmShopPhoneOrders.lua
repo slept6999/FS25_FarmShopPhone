@@ -334,9 +334,9 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                             end
                             -- Движок может загружать один файл несколько раз (паллеты, техника).
                             -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
-                            -- Палеты — тоже отдельные единицы: каждая палета в заказе — это свой товар.
+                            -- Палеты: движок спавнит базу + груз как 2 объекта, схлопываем как "piece".
                             local duplicate = false
-                            if package == "piece" then
+                            if package == "piece" or package == "pallet" then
                                 local existingList = batchItems
                                 self.purchaseSnapshots = self.purchaseSnapshots or {}
                                 local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
