@@ -1,61 +1,38 @@
 -- FarmShopPhoneDelivery.lua — точка доставки (подход storeDeliveres: без проверок, без валидации).
--- Просто вычисляет позицию перед игроком по направлению камеры, как в storeDeliveres.
+-- Позиция и направление берутся из камеры, как в модуле Store Deliveries.
 
 local function getText(name)
     return g_i18n:getText(name)
 end
 
---- Получение направления взгляда игрока.
-local function getPlayerDirection()
-    local player = g_localPlayer
-    if player == nil or player.rootNode == nil then
-        return 1, 0, 0, 1  -- dirX, dirZ, dirPerpX, dirPerpZ
-    end
-    local rx, ry, rz = getWorldRotation(player.rootNode)
-    local dirX = math.sin(ry)
-    local dirZ = math.cos(ry)
-    local perpX = -dirZ
-    local perpZ = dirX
-    return dirX, dirZ, perpX, perpZ
-end
-
---- Получение позиции перед игроком (по направлению камеры).
-local function getDeliveryPosition(distance)
-    distance = distance or 10.0
-    local player = g_localPlayer
-    if player == nil or player.rootNode == nil then
-        return nil
-    end
-    local cam = getCamera()
-    local cx, cy, cz
-    if cam == nil then
-        local x, y, z = getWorldTranslation(player.rootNode)
-        local dirX, dirZ, perpX, perpZ = getPlayerDirection()
-        return x + dirX * distance, 0, z + dirZ * distance, dirX, dirZ, perpX, perpZ
-    end
-    cx, cy, cz = localToWorld(getCamera(), 0, 0, -distance)
-    local groundY = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, cx, 0, cz)
-    local dirX, dirZ, perpX, perpZ = getPlayerDirection()
-    return cx, groundY, cz, 0, 0, 0, dirX, dirZ, perpX, perpZ
-end
-
---- Подготовить точку доставки перед игроком (без проверок, как storeDeliveres).
+--- Подготовить точку доставки перед игроком (подход storeDeliveres).
+-- Позиция: localToWorld(cam, -2.45, 0, -10) — смещение относительно камеры.
+-- Направление: localDirectionToWorld(cam, 0, 0, 1) — взгляд камеры.
+-- Поворот: getWorldRotation(cam) — поворот камеры.
+-- Teleport: getWorldTranslation(cam) — позиция камеры.
 function FarmShopPhone:prepareDeliveryTarget(store, size)
     size = size or { width = 2.0, height = 1.2, length = 2.4 }
     self.deliverySize = size
 
-    local x, y, z, rx, ry, rz, dirX, dirZ, perpX, perpZ = getDeliveryPosition(10.0)
-    if x == nil then
+    local cam = getCamera()
+    if cam == nil then
         return false
     end
+
+    local x, y, z = localToWorld(cam, -2.45, 0, -10)
+    y = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, x, 0, z)
+
+    local dx, _, dz = localDirectionToWorld(cam, 0, 0, 1)
+    local rx, ry, rz = getWorldRotation(cam)
+    local tX, tY, tZ = getWorldTranslation(cam)
 
     self.deliveryTarget = {
         x, y, z,
         rx, ry, rz,
-        dirX, 0, dirZ,
-        perpX, 0, perpZ
+        dz, 0, -dx,   -- dirX, dirY, dirZ (зеркально, как в storeDeliveres)
+        dx, 0, dz,    -- dirPerpX, dirPerpY, dirPerpZ
+        tX, tY, tZ    -- teleportX, teleportY, teleportZ
     }
-    self.deliveryTarget[2] = y
 
     return true
 end

@@ -1,5 +1,5 @@
 -- FarmShopPhonePlacement.lua — подмена места спавна (подход storeDeliveres: IN PLACE, без проверок).
--- Модифицирует только одну запись spawnPlaces[1] (или storeSpawnPlaces[1] для техники).
+-- Модифицирует только одну запись storeSpawnPlaces[1] (как в модуле Store Deliveres).
 -- Игра сама размещает паллеты/технику в указанной области.
 
 FarmShopPhonePlacement = {}
@@ -60,29 +60,14 @@ function FarmShopPhonePlacement.apply(store, target)
         return false, "нет точки доставки"
     end
 
-    local kind = store ~= nil and store.kind or nil
-    local place = nil
-
-    if kind == "palletBuying" then
-        local placeable = store.placeable
-        if placeable == nil then return false, "паллетная станция недоступна" end
-        local station = placeable.spec_palletBuyingStation
-        if station == nil then return false, "нет специализации паллетной станции" end
-        local spawner = station.palletSpawner
-        if spawner == nil then return false, "у станции нет PalletSpawner" end
-        if spawner.spawnPlaces == nil or #spawner.spawnPlaces == 0 then
-            return false, "нет spawnPlaces у PalletSpawner"
-        end
-        place = spawner.spawnPlaces[1]
-        FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
-        FarmShopPhone.patchedSpawners[spawner] = true
-    else
-        local mission = g_currentMission
-        if mission == nil or mission.storeSpawnPlaces == nil or #mission.storeSpawnPlaces == 0 then
-            return false, "нет storeSpawnPlaces"
-        end
-        place = mission.storeSpawnPlaces[1]
+    -- Подход storeDeliveres: модифицируем только g_currentMission.storeSpawnPlaces[1]
+    -- для всех типов магазинов (техника и паллеты), без разделения по специализации.
+    local mission = g_currentMission
+    if mission == nil or mission.storeSpawnPlaces == nil or #mission.storeSpawnPlaces == 0 then
+        return false, "нет storeSpawnPlaces"
     end
+
+    local place = mission.storeSpawnPlaces[1]
 
     saveFields(place)
     -- Модифицируем поля существующей записи IN PLACE (подход storeDeliveres)
@@ -95,8 +80,8 @@ function FarmShopPhonePlacement.apply(store, target)
     if target[15] ~= nil then place.teleportZ = target[15] end
 
     active = true
-    activeKind = kind
-    print(string.format("[FarmShopPhone][Placement] Delivery override: kind=%s, place=1, at X=%.1f Y=%.1f Z=%.1f",
-        tostring(kind), target[1], target[2], target[3]))
+    activeKind = store ~= nil and store.kind or nil
+    print(string.format("[FarmShopPhone][Placement] Delivery override: place=1, at X=%.1f Y=%.1f Z=%.1f",
+        target[1], target[2], target[3]))
     return true, nil
 end
