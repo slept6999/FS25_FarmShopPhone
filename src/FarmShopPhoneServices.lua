@@ -519,6 +519,312 @@ function FarmShopPhoneServices.plan(ctx)
         return { mode = "delivery", points = points }
     end
 
+
+-- ОБРАТНАЯ СОВМЕСТИМОСТЬ: старый кольцевой алгоритм для тестов
+local function planRing(ctx)
+    local player = ctx.player
+    local dirX = player.dirX or 1
+    local dirZ = player.dirZ or 0
+    local perpX = player.dirPerpX or -dirZ
+    local perpZ = player.dirPerpZ or dirX
+    local layout = ctx.layout or {}
+    local occupied = ctx.occupied or {}
+    local clearance = ctx.clearance or 0
+    local verticalClearance = ctx.verticalClearance or 0
+    local maxLayers = ctx.layout.maxLayers or 3
+    local maxRadius = ctx.maxRadius or 15.0
+    local terrainHeightFn = ctx.terrainHeightFn
+
+    local types = {}
+    local needed = 0
+    local maxWidth = 0
+    for _, item in ipairs(ctx.items or {}) do
+        local sz = item.size or {}
+        local w = sz.width or sz.w or 1.2
+        local h = sz.height or sz.h or sz.y or 1.0
+        local l = sz.length or sz.l or 2.4
+        local cnt = math.max(1, math.floor(tonumber(item.count) or 1))
+        needed = needed + cnt
+        local key = string.format("%.2fx%.2fx%.2f", w, h, l)
+        if not types[key] then
+            types[key] = { width = w, height = h, length = l, count = cnt, remaining = cnt }
+        else
+            types[key].count = types[key].count + cnt
+            types[key].remaining = types[key].remaining + cnt
+        end
+        maxWidth = math.max(maxWidth, w)
+    end
+
+    local typeList = {}
+    for _, t in pairs(types) do table.insert(typeList, t) end
+    table.sort(typeList, function(a,b) return (a.width*a.length) > (b.width*b.length) end)
+
+    if #typeList == 0 then
+        return { mode = "delivery", points = {} }
+    end
+
+    local RING_SPAWN = {
+        radii = layout.radii or { 4.5, 7.0, 9.5 },
+        slots = layout.slots or { 8, 14, 20 }
+    }
+
+    local function cloneSpawnPlace(source)
+        local place = {}
+        for key, value in pairs(source or {}) do
+            if type(value) ~= "table" then
+                place[key] = value
+            end
+        end
+        if place.rotX == nil then place.rotX = 0 end
+        if place.rotY == nil then place.rotY = 0 end
+        if place.rotZ == nil then place.rotZ = 0 end
+        return place
+    end
+
+    local function buildRingSlots(player, R, dirX, dirZ, perpX, perpZ, terrainHeightFn, maxWidth, clearance, slotCount)
+        local slots = slotCount or 8
+        local places = {}
+        for i = 1, slots do
+            local angle = (2 * math.pi * (i - 1)) / slots
+            local dx = math.cos(angle)
+            local dz = math.sin(angle)
+            local dirX_r = dirX * dx + perpX * dz
+            local dirZ_r = dirZ * dx + perpZ * dz
+            local perpX_r = -dirZ_r
+            local perpZ_r = dirX_r
+            local x = player.x + dx * R
+            local z = player.z + dz * R
+            local y = terrainHeightFn and terrainHeightFn(x, z) or player.y
+            table.insert(places, {
+                x = x, y = y, z = z,
+                layer = 0,
+                dirX = dirX_r, dirZ = dirZ_r,
+                dirPerpX = perpX_r, dirPerpZ = perpZ_r,
+                width = maxWidth, length = maxWidth, height = 1.2,
+                rotX = 0, rotY = 0, rotZ = 0
+            })
+        end
+        return places
+    end
+
+    local allRings = {}
+    local radii = RING_SPAWN.radii
+    local slots = RING_SPAWN.slots
+    local maxRadius = ctx.maxRadius or 15.0
+
+    for i, R in ipairs(radii) do
+        if R > maxRadius then break end
+        local slotCount = nil
+        if slots then
+            if type(slots) == "table" then
+                slotCount = slots[i] or slots[1]
+            else
+                slotCount = slots
+            end
+        end
+        local ringSlots = buildRingSlots(player, R, dirX, dirZ, perpX, perpZ, terrainHeightFn, maxWidth, clearance, slotCount)
+        for _, slot in ipairs(ringSlots) do slot.ring = R end
+        table.insert(allRings, { radius = R, slots = ringSlots })
+    end
+
+    local points = {}
+
+    local layerHeight = ctx.layout.layerHeight or 1.2
+
+    local function isPositionOccupied(x, z, layer)
+        for _, p in ipairs(points) do
+            if p.layer == layer and math.abs(p.x - x) < 0.2 and math.abs(p.z - z) < 0.2 then
+                return true
+            end
+        end
+        for _, occ in ipairs(occupied) do
+            if layer == 0 and occ.x and occ.z then
+                if math.abs(occ.x - x) < clearance + 0.5 and math.abs(occ.z - z) < clearance + 0.5 then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function getSupportedY(x, z, layer)
+        local maxY = player.y
+        for _, p in ipairs(points) do
+            if p.layer < layer and math.abs(p.x - x) < 0.2 and math.abs(p.z - z) < 0.2 then
+                maxY = math.max(maxY, p.y + (p.height or 1.2) + verticalClearance)
+            end
+        end
+        -- Если нет наших паллет под этой позицией, но земля занята внешним объектом -- используем layerHeight
+        if maxY == player.y and layer > 0 then
+            for _, occ in ipairs(occupied) do
+                if occ.x and occ.z then
+                    local hw, hl = 0.5, 0.5  -- approximate for occupied check
+                    if math.abs(occ.x - x) < 1.0 and math.abs(occ.z - z) < 1.0 then
+                        maxY = math.max(maxY, player.y + (layer * (ctx.layout.layerHeight or 1.2)))
+                        break
+                    end
+                end
+            end
+        end
+        return maxY
+    end
+
+    local function hasSupport(x, z, layer, ptype)
+        if layer == 0 then return true end
+        -- Для слоя 1: поддержка есть, если позиция на слое 0 занята (нашей паллетой ИЛИ игровым объектом)
+        if layer == 1 then
+            for _, p in ipairs(points) do
+                if p.layer == 0 and math.abs(p.x - x) < 0.2 and math.abs(p.z - z) < 0.2 and
+                   p.width >= ptype.width and p.length >= ptype.length then
+                    return true
+                end
+            end
+            -- Проверяем, занята ли позиция на земле игровым объектом
+            for _, occ in ipairs(occupied) do
+                if occ.x and occ.z then
+                    local hw, hl = ptype.width * 0.5, ptype.length * 0.5
+                    local ohw, ohl = (occ.width or 0) * 0.5, (occ.length or 0) * 0.5
+                    if math.abs(occ.x - x) <= hw + ohw + clearance and
+                       math.abs(occ.z - z) <= hl + ohl + clearance then
+                        return true
+                    end
+                end
+            end
+        end
+        -- Для слоев выше 1: поддержка только нашей паллетой
+        for _, p in ipairs(points) do
+            if p.layer == layer - 1 and math.abs(p.x - x) < 0.2 and math.abs(p.z - z) < 0.2 and
+               p.width >= ptype.width and p.length >= ptype.length then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function checkClearance(x, z, ptype, layer)
+        local hw, hl = ptype.width * 0.5, ptype.length * 0.5
+        for _, p in ipairs(points) do
+            if p.layer == layer then
+                local dx, dz = math.abs(p.x - x), math.abs(p.z - z)
+                local phw, phl = p.width * 0.5, p.length * 0.5
+                if dx <= hw + phw + clearance and dz <= hl + phl + clearance then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+
+    local function isPositionOccupied(x, z, layer)
+        for _, p in ipairs(points) do
+            if p.layer == layer and math.abs(p.x - x) < 0.2 and math.abs(p.z - z) < 0.2 then
+                return true
+            end
+        end
+        for _, occ in ipairs(occupied) do
+            if layer == 0 and occ.x and occ.z then
+                if math.abs(occ.x - x) < clearance + 0.5 and math.abs(occ.z - z) < clearance + 0.5 then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function checkClearance(x, z, ptype, layer)
+        local hw, hl = ptype.width * 0.5, ptype.length * 0.5
+        for _, p in ipairs(points) do
+            if p.layer == layer then
+                local dx, dz = math.abs(p.x - x), math.abs(p.z - z)
+                local phw, phl = p.width * 0.5, p.length * 0.5
+                if dx <= hw + phw + clearance and dz <= hl + phl + clearance then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+
+    local function isPositionOccupied(x, z, layer)
+        for _, p in ipairs(points) do
+            if p.layer == layer and math.abs(p.x - x) < 0.2 and math.abs(p.z - z) < 0.2 then
+                return true
+            end
+        end
+        for _, occ in ipairs(occupied) do
+            if layer == 0 and occ.x and occ.z then
+                if math.abs(occ.x - x) < clearance + 0.5 and math.abs(occ.z - z) < clearance + 0.5 then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function checkClearance(x, z, ptype, layer)
+        local hw, hl = ptype.width * 0.5, ptype.length * 0.5
+        for _, p in ipairs(points) do
+            if p.layer == layer then
+                local dx, dz = math.abs(p.x - x), math.abs(p.z - z)
+                local phw, phl = p.width * 0.5, p.length * 0.5
+                if dx <= hw + phw + clearance and dz <= hl + phl + clearance then
+                    return false
+                end
+            end
+        end
+        return true
+    end
+
+    for _, ring in ipairs(allRings) do
+        if #points >= needed then break end
+
+        for _, ptype in ipairs(typeList) do
+            if ptype.remaining <= 0 then break end
+            if #points >= needed then break end
+
+            for _, slot in ipairs(ring.slots) do
+                if ptype.remaining <= 0 then break end
+                if #points >= needed then break end
+
+                local x, z = slot.x, slot.z
+                local groundY = slot.y
+
+                -- Try to place as many pallets as possible in this slot (vertical stacking)
+                for layer = 0, maxLayers do
+                    if ptype.remaining <= 0 then break end
+                    if #points >= needed then break end
+
+                    if layer == 0 then
+                        -- Try ground level first
+                        if not isPositionOccupied(x, z, 0) and checkClearance(x, z, ptype, 0) then
+                            local place = cloneSpawnPlace(slot)
+                            place.layer = 0
+                            table.insert(points, place)
+                            ptype.remaining = ptype.remaining - 1
+                        end
+                    else
+                        -- Upper layers: need support and clearance
+                        if hasSupport(x, z, layer, ptype) and checkClearance(x, z, ptype, layer) then
+                            local y = getSupportedY(x, z, layer)
+                            local place = cloneSpawnPlace(slot)
+                            place.x, place.y, place.z = slot.x, y, slot.z
+                            place.layer = layer
+                            table.insert(points, place)
+                            ptype.remaining = ptype.remaining - 1
+                        end
+                    end
+                end
+
+                if #points >= needed then break end
+            end
+        end
+    end
+
+    return { mode = "delivery", points = points }
+end
+
+FarmShopPhoneServices.planRing = planRing
+
 local OPAQUE_REQUEST_KEYS = {
     ref = true,
     placeable = true,

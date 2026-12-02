@@ -1,262 +1,271 @@
-﻿-- FarmShopPhoneDelivery.lua — модуль FS25 Farm Shop Phone.
--- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
+-- FarmShopPhoneDelivery.lua -- модуль доставки FS25 Farm Shop Phone.
+-- Подход storeDeliveries: подмена storeSpawnPlaces[1], игра сама ставит паллеты.
 
 local function getText(name)
     return g_i18n:getText(name)
 end
 
---- Колбэк overlapBox: любое попадание считается препятствием.
-function FarmShopPhone:deliveryOverlapCallback(node)
-    if node ~= nil then
-        self.deliveryOverlapHit = true
+--- Логирование для отладки.
+local function logValidation(msg)
+    if FarmShopPhone.DELIVERY_SAFETY and FarmShopPhone.DELIVERY_SAFETY.debug then
+        print("[FarmShopPhone][DeliveryValidation] " .. msg)
     end
 end
 
---- Проверяет свободно ли место для габаритов объекта.
--- Если collision API недоступен, честно возвращает "неизвестно" (true) —
--- итоговую проверку всё равно выполняет placementManager движка.
-function FarmShopPhone:deliveryCollisionFree(x, y, z, size)
+--- Проверка рельефа и уклона в точке.
+-- @return boolean ok, string reasonKey, number groundY
+local function checkTerrain(x, z, size)
+    local mission = g_currentMission
+    if mission == nil or mission.terrainRootNode == nil then
+        return false, "FSP_DELIVERY_INVALID", 0
+    end
+
+    local hx, hz = size.width * 0.5, size.length * 0.5
+    local samples = {
+        { 0, 0 },           -- центр
+        { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 },  -- углы
+        { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 }     -- середины сторон
+    }
+
+    local heights = {}
+    for _, s in ipairs(samples) do
+        local sx = x + s[1] * size.width * 0.5
+        local sz = z + s[2] * size.length * 0.5
+        local h = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, sx, 0, sz)
+        if h == nil or h == -math.huge then
+            return false, "FSP_DELIVERY_WATER", 0
+        end
+        table.insert(heights, h)
+    end
+
+    local minH, maxH = math.min(unpack(heights)), math.max(unpack(heights))
+    local heightDiff = maxH - minH
+    if heightDiff > 0.5 then
+        return false, "FSP_DELIVERY_UNEVEN", 0
+    end
+
+    local run = math.max(size.width, size.length)
+    local slopeDeg = math.deg(math.atan(heightDiff / math.max(0.5, run)))
+    if slopeDeg > 15.0 then
+        return false, "FSP_DELIVERY_STEEP", 0
+    end
+
+    return true, nil, heights[1]  -- centre height
+end
+
+--- Проверка коллизий в области.
+local function checkCollisions(x, y, z, size)
     if overlapBox == nil or CollisionFlag == nil then
-        self:logValidation("deliveryCollisionFree: overlapBox or CollisionFlag unavailable")
-        return false  -- FAIL-SAFE: если API недоступно, считаем место небезопасным
+        return true  -- API недоступно, доверяем игре
     end
 
     local mask = (CollisionFlag.VEHICLE or 0) + (CollisionFlag.DYNAMIC_OBJECT or 0)
             + (CollisionFlag.STATIC_OBJECT or 0) + (CollisionFlag.BUILDING or 0)
             + (CollisionFlag.TREE or 0) + (CollisionFlag.WATER or 0)
-    if mask == 0 then
-        self:logValidation("deliveryCollisionFree: collision mask is zero")
+    if mask == 0 then return true end
+
+    local hw, hh, hl = size.width * 0.5, size.height * 0.5, size.length * 0.5
+    local hit = false
+    local function cb() hit = true end
+
+    local ok, err = pcall(overlapBox, x, y + size.height * 0.5, z, 0, 0, 0,
+        size.width * 0.5, size.height * 0.5, size.length * 0.5,
+        "callback", nil, mask, true, true, false, true)
+    if not ok then return false end
+    return not hit
+end
+
+--- Проверка дистанции до игрока/машины.
+local function checkPlayerClearance(x, z, size)
+    local player = g_localPlayer
+    if player == nil then return true end
+
+    local checkNode
+    if player.getCurrentVehicle and player:getCurrentVehicle() then
+        checkNode = player:getCurrentVehicle().rootNode
+    elseif player.rootNode then
+        checkNode = player.rootNode
+    else
+        return true
+    end
+
+    local ox, _, oz = getWorldTranslation(checkNode)
+    local dist = math.sqrt((x - ox)^2 + (z - oz)^2)
+    local footprint = math.max(size.width, size.length) * 0.5
+    return dist >= 3.0 + footprint
+end
+
+--- Комплексная проверка точки доставки.
+-- @return boolean ok, string reasonKey, number groundY
+local function validateDeliveryLocation(x, z, size)
+    size = size or { width = 2.0, height = 1.2, length = 2.4 }
+
+    local ok, reason, groundY = checkTerrain(x, z, size)
+    if not ok then return false, reason, 0 end
+
+    if not checkCollisions(x, groundY, z, size) then
+        return false, "FSP_DELIVERY_OBSTRUCTED", 0
+    end
+
+    if not checkPlayerClearance(x, z, size) then
+        return false, "FSP_DELIVERY_TOO_CLOSE", 0
+    end
+
+    return true, nil, groundY
+end
+
+--- Захват позиции звонка (позиция игрока).
+function FarmShopPhone:captureCallPosition()
+    local player = g_localPlayer
+    if player == nil or player.rootNode == nil then
         return false
     end
-
-    self.deliveryOverlapHit = false
-    local ok, err = pcall(overlapBox, x, y, z, 0, 0, 0,
-        size.width * 0.5, size.height * 0.5, size.length * 0.5,
-        "deliveryOverlapCallback", self, mask, true, true, false, true)
-    
-    if not ok then
-        self:logValidation("deliveryCollisionFree: overlapBox failed: " .. tostring(err))
-        return false  -- FAIL-SAFE
-    end
-
-    return not self.deliveryOverlapHit
+    self.callPosition = { getWorldTranslation(player.rootNode) }
+    return true
 end
 
---- Проверяет одну кандидатную точку: рельеф, уклон, коллизии, игрока/машину.
--- @return boolean ok, string reasonKey, number score, number y
-function FarmShopPhone:validateDeliveryArea(point, size)
-    local cfg = FarmShopPhone.DELIVERY_SAFETY
-    size = size or cfg.defaultSize
-
-    -- 9 точек: центр, 4 угла и 4 середины сторон.
-    local hx, hz = size.width * 0.5, size.length * 0.5
-    local samples = {
-        { point[1], point[3] },
-        { point[1] - hx, point[3] - hz }, { point[1] + hx, point[3] - hz },
-        { point[1] - hx, point[3] + hz }, { point[1] + hx, point[3] + hz },
-        { point[1], point[3] - hz }, { point[1], point[3] + hz },
-        { point[1] - hx, point[3] }, { point[1] + hx, point[3] }
-    }
-
-    local minH, maxH, centerH = math.huge, -math.huge, nil
-    for i, sample in ipairs(samples) do
-        local h = FarmShopPhone.deliveryTerrainHeight(sample[1], sample[2])
-        if h == nil then
-            self:logValidation("candidate " .. i .. ": invalid terrain height")
-            return false, "FSP_DELIVERY_WATER", 0, 0
-        end
-        if i == 1 then
-            centerH = h
-        end
-        minH = math.min(minH, h)
-        maxH = math.max(maxH, h)
-    end
-
-    local heightDiff = maxH - minH
-    if heightDiff > cfg.maxHeightDiff then
-        self:logValidation(string.format("candidate rejected: height diff %.2f", heightDiff))
-        return false, "FSP_DELIVERY_UNEVEN", 0, centerH
-    end
-
-    local run = math.max(0.5, math.min(size.width, size.length))
-    local slopeDeg = math.deg(math.atan(heightDiff / run))
-    if slopeDeg > cfg.maxSlopeDeg then
-        self:logValidation(string.format("candidate rejected: slope %.1f deg", slopeDeg))
-        return false, "FSP_DELIVERY_STEEP", 0, centerH
-    end
-
-    -- Игрок и его машина: не подпускаем товар вплотную.
+--- Получение направления взгляда игрока.
+local function getPlayerDirection()
     local player = g_localPlayer
-    local checkNode = nil
-    if player ~= nil then
-        if player.getCurrentVehicle ~= nil and player:getCurrentVehicle() ~= nil then
-            local vehicle = player:getCurrentVehicle()
-            checkNode = vehicle ~= nil and vehicle.rootNode or nil
-        elseif player.rootNode ~= nil then
-            checkNode = player.rootNode
-        end
+    if player == nil or player.rootNode == nil then
+        return 1, 0, 0, 1  -- dirX, dirZ, dirPerpX, dirPerpZ
     end
-
-    if checkNode ~= nil and getWorldTranslation ~= nil then
-        local ox, _, oz = getWorldTranslation(checkNode)
-        local dist = math.sqrt((point[1] - ox) ^ 2 + (point[3] - oz) ^ 2)
-        local footprint = math.max(size.width, size.length) * 0.5
-        if dist < cfg.minPlayerClearance + footprint then
-            self:logValidation("candidate rejected: too close to player/vehicle")
-            return false, "FSP_DELIVERY_TOO_SMALL", 0, centerH
-        end
-    end
-
-    if not self:deliveryCollisionFree(point[1], centerH + size.height * 0.5,
-            point[3], size) then
-        self:logValidation("candidate rejected: collision detected")
-        return false, "FSP_DELIVERY_OBSTRUCTED", 0, centerH
-    end
-
-    -- Оценка: чем ровнее и ближе к игроку, тем лучше.
-    local distance = 0
-    if checkNode ~= nil and getWorldTranslation ~= nil then
-        local ox, _, oz = getWorldTranslation(checkNode)
-        distance = math.sqrt((point[1] - ox) ^ 2 + (point[3] - oz) ^ 2)
-    end
-
-    local score = 100.0 - slopeDeg * 4.0 - heightDiff * 6.0
-            - math.min(distance, cfg.maxScoreDistance) * 1.5
-    self:logValidation(string.format("candidate accepted: score %.1f slope %.1f diff %.2f",
-        score, slopeDeg, heightDiff))
-
-    return true, nil, score, centerH
+    local rx, ry, rz = getWorldRotation(player.rootNode)
+    local dirX = math.sin(ry)
+    local dirZ = math.cos(ry)
+    local perpX = -dirZ
+    local perpZ = dirX
+    return dirX, dirZ, -dirZ, dirX
 end
 
---- Ищет безопасное место рядом с игроком детерминированным перебором.
-function FarmShopPhone:findSafeDeliveryTarget(size)
-    if not self:captureCallPosition() then
+--- Получение позиции камеры для доставки (перед игроком).
+local function getDeliveryPosition(distance)
+    distance = distance or 10.0
+    local player = g_localPlayer
+    if player == nil or player.rootNode == nil then
         return nil
     end
-
-    local cfg = FarmShopPhone.DELIVERY_SAFETY
-    local best, bestScore, bestHeight = nil, -math.huge, 0
-
-    for _, radius in ipairs(cfg.radii) do
-        for direction = 0, cfg.directions - 1 do
-            local angle = direction * (2.0 * math.pi / cfg.directions)
-            local point = {
-                self.callPosition[1] + math.cos(angle) * radius,
-                self.callPosition[2],
-                self.callPosition[3] + math.sin(angle) * radius
-            }
-
-            local ok, _, score, height = self:validateDeliveryArea(point, size)
-            if ok and score > bestScore then
-                best, bestScore, bestHeight = point, score, height
-            end
-        end
-
-        if best ~= nil then
-            break
-        end
+    local cam = getCamera()
+    if cam == nil then
+        local x, y, z = getWorldTranslation(player.rootNode)
+        local dirX, dirZ, perpX, perpZ = getPlayerDirection()
+        return x + dirX * distance, 0, z + dirZ * distance, dirX, dirZ, -dirZ, dirX
     end
 
-    if best == nil then
-        self:logValidation("no safe delivery location found")
-        return nil
-    end
-
-    best[2] = bestHeight
-    best.rotX, best.rotY, best.rotZ = 0, 0, 0
-    best.dirX, best.dirY, best.dirZ = 1, 0, 0
-    best.dirPerpX, best.dirPerpY, best.dirPerpZ = 0, 0, 1
-
-    self:logValidation("selected candidate X=" .. string.format("%.1f", best[1])
-        .. " Z=" .. string.format("%.1f", best[3]))
-    return best
+    local cx, cy, cz = localToWorld(getCamera(), 0, 0, -distance)
+    local groundY = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, cx, 0, cz)
+    local dirX, dirZ, perpX, perpZ = getPlayerDirection()
+    return cx, groundY, cz, 0, 0, 0, dirX, dirZ, -dirZ, dirX
 end
 
---- Проверка этапа A: подготовить безопасную точку перед открытием каталога.
+--- Проверка этапа А: подготовить точку доставки перед открытием каталога.
 function FarmShopPhone:prepareDeliveryTarget(store, size)
+    size = size or { width = 2.0, height = 1.2, length = 2.4 }
 
-    if store ~= nil and store.kind == "palletBuying" and store.placeable ~= nil then
+    -- Для паллетных магазинов используем реальные размеры паллет
+    if store and store.kind == "palletBuying" and store.placeable then
         local spec = store.placeable.spec_palletBuyingStation
-        if spec ~= nil and spec.palletSpawner ~= nil and spec.palletSpawner.pallets ~= nil then
+        if spec and spec.palletSpawner and spec.palletSpawner.pallets then
             for _, pallet in ipairs(spec.palletSpawner.pallets) do
-                if pallet ~= nil and pallet.size ~= nil then
+                if pallet and pallet.size then
                     size = {
-                        width = pallet.size.width or pallet.size.x or size.width,
-                        length = pallet.size.length or pallet.size.z or size.length,
-                        height = pallet.size.height or pallet.size.y or size.height
+                        width = pallet.size.width or pallet.size.x or 2.0,
+                        height = pallet.size.height or pallet.size.y or 1.2,
+                        length = pallet.size.length or pallet.size.z or 2.4
                     }
                     break
                 end
             end
         end
-    elseif store ~= nil and (store.kind == "vehicleBuying" or store.kind == "vehicleSelling") and store.placeable ~= nil then
-        -- For vehicle stores, use a larger default size to accommodate vehicles
+    elseif store and (store.kind == "vehicleBuying" or store.kind == "vehicleSelling") and store.placeable then
         size = { width = 4.0, height = 2.0, length = 6.0 }
     end
 
-    -- Store the delivery size for later use
     self.deliverySize = size
 
-    self.deliveryTarget = self:findSafeDeliveryTarget(size)
-
-    if self.deliveryTarget == nil then
-        self:notifyDeliveryError("FSP_DELIVERY_UNSAFE")
+    -- Получаем позицию доставки перед игроком (по направлению камеры)
+    local x, y, z, rx, ry, rz, dirX, dirZ, perpX, perpZ = getDeliveryPosition(10.0)
+    if x == nil then
+        self:notifyDeliveryError("FSP_DELIVERY_FAILED")
         return false
     end
+
+    -- Проверяем безопасность точки
+    local safe, reason, groundY = validateDeliveryLocation(x, z, size)
+    if not safe then
+        self:notifyDeliveryError(reason or "FSP_DELIVERY_UNSAFE")
+        return false
+    end
+
+    local dirX, dirZ, perpX, perpZ = getPlayerDirection()
+
+    self.deliveryTarget = {
+        x, groundY, z,
+        0, 0, 0,  -- rotX, rotY, rotZ
+        dirX, 0, dirZ,
+        perpX, 0, perpZ
+    }
+    self.deliveryTarget[2] = groundY
 
     return true
 end
 
+--- Подмена storeSpawnPlaces[1] на точку доставки.
+-- Игра сама разместит паллеты/технику в этой точке.
+function FarmShopPhone:beginSpawnOverride()
+    if self.deliveryTarget == nil then return false end
 
---- Пытается найти безопасное место доставки рядом с заданной точкой.
--- Возвращает таблицу {x,y,z,rotX,rotY,rotZ,dirX,dirY,dirZ,dirPerpX,dirPerpY,dirPerpZ} или nil
-function FarmShopPhone:findSafeDeliveryLocation(origX, origY, origZ, origRot, size)
-    local mission = g_currentMission
-    if mission == nil or mission.terrainRootNode == nil then
-        return nil
-    end
+    local target = self.deliveryTarget
+    local storePlace = g_currentMission.storeSpawnPlaces[1]
+    if storePlace == nil then return false end
 
-    -- Use the provided size or stored delivery size
-    size = size or self.deliverySize or FarmShopPhone.DELIVERY_SAFETY.defaultSize
-
-    local radius = FarmShopPhone.UI.deliveryCheckRadius or 3.0
-    local step = 1.0
-    local maxAttempts = 20
-    local ry = 0
-    local player = g_localPlayer
-    if player ~= nil and player.rootNode ~= nil then
-        local _, ry, _ = getWorldRotation(player.rootNode)
-    end
-
-    -- Список смещений для поиска (справа, слева, вперёд, назад, по диагоналям)
-    local offsets = {
-        {0, 0}, -- исходная точка (уже проверена)
-        {radius, 0}, {-radius, 0}, {0, radius}, {0, -radius},
-        {radius, radius}, {radius, -radius}, {-radius, radius}, {-radius, -radius},
-        {radius*1.5, 0}, {-radius*1.5, 0}, {0, radius*1.5}, {0, -radius*1.5},
+    -- Сохраняем оригинальные значения для восстановления
+    self.storedSpawnPlace = {
+        startX = storePlace.startX, startY = storePlace.startY, startZ = storePlace.startZ,
+        rotX = storePlace.rotX, rotY = storePlace.rotY, rotZ = storePlace.rotZ,
+        dirX = storePlace.dirX, dirY = storePlace.dirY, dirZ = storePlace.dirZ,
+        dirPerpX = storePlace.dirPerpX, dirPerpY = storePlace.dirPerpY, dirPerpZ = storePlace.dirPerpZ,
+        teleportX = storePlace.teleportX, teleportY = storePlace.teleportY, teleportZ = storePlace.teleportZ,
     }
 
-    for i, offset in ipairs(offsets) do
-        local x = origX + offset[1]
-        local z = origZ + offset[2]
-        local y = FarmShopPhone.deliveryTerrainHeight(x, z)
+    -- Подменяем точку спавна
+    storePlace.startX, storePlace.startY, storePlace.startZ = target[1], target[2], target[3]
+    storePlace.rotX, storePlace.rotY, storePlace.rotZ = target[4], target[5], target[6]
+    storePlace.dirX, storePlace.dirY, storePlace.dirZ = target[7], target[8], target[9]
+    storePlace.dirPerpX, storePlace.dirPerpY, storePlace.dirPerpZ = target[10], target[11], target[12]
+    storePlace.teleportX, storePlace.teleportY, storePlace.teleportZ = nil, nil, nil
 
-        local safe, reason = self:isDeliveryLocationSafe(x, y, z, size)
-        if safe then
-            return {x, y, z, 0, 0, 0, 0, 0, 1, 1, 0, 0}
-        end
-    end
-
-    return nil
+    print(string.format("[FarmShopPhone] Delivery spawn override: X=%.1f Y=%.1f Z=%.1f", target[1], target[2], target[3]))
+    return true
 end
 
-function FarmShopPhone:isDeliveryLocationSafe(x, y, z, size)
-    -- Используем единую систему валидации через validateDeliveryArea
-    size = size or FarmShopPhone.DELIVERY_SAFETY.defaultSize
-    local ok, reason, _, _ = self:validateDeliveryArea({x, 0, z}, size)
-    if not ok then
-        return false, reason or FarmShopPhone:getText("FSP_DELIVERY_UNSAFE_GENERIC")
-    end
-    return true, nil
+--- Восстановление оригинальных мест спавна.
+function FarmShopPhone:restoreSpawnPlaces()
+    if self.storedSpawnPlace == nil then return true end
+
+    local storePlace = g_currentMission.storeSpawnPlaces[1]
+    if storePlace == nil then return false end
+
+    local s = self.storedSpawnPlace
+    storePlace.startX, storePlace.startY, storePlace.startZ = s.startX, s.startY, s.startZ
+    storePlace.rotX, storePlace.rotY, storePlace.rotZ = s.rotX, s.rotY, s.rotZ
+    storePlace.dirX, storePlace.dirY, storePlace.dirZ = s.dirX, s.dirY, s.dirZ
+    storePlace.dirPerpX, storePlace.dirPerpY, storePlace.dirPerpZ = s.dirPerpX, s.dirPerpY, s.dirPerpZ
+    storePlace.teleportX, storePlace.teleportY, storePlace.teleportZ = s.teleportX, s.teleportY, s.teleportZ
+
+    self.storedSpawnPlace = nil
+    print("[FarmShopPhone] Spawn places restored")
+    return true
 end
 
+--- Обновление точки доставки при движении игрока (опционально).
+function FarmShopPhone:refreshDeliveryPlacement()
+    if self.fulfillment ~= "delivery" or self.orderStore == nil then return false end
+    return self:prepareDeliveryTarget(self.orderStore, self.deliverySize)
+end
+
+-- Экспорт функций для совместимости
+FarmShopPhone.validateDeliveryLocation = function(x, z, size)
+    local ok, _, groundY = validateDeliveryLocation(x, z, size)
+    return ok
+end
