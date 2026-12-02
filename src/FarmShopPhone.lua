@@ -635,19 +635,20 @@ function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
     end
 end
 
---- Нормализует сырые загрузки заказа вPurchaseEntry — единственный контракт истории.
+--- Нормализует сырые загрузки заказа в PurchaseEntry — единственный контракт истории.
 -- Вход: rawLoads — снимки загрузок purchaseSnapshots; financeData — суммы комиссий.
--- Выход: массив PurchaseEntry; UI продолжает читать только purchaseHistory.
+-- Выход: массив PurchaseEntry (агрегировано по itemName); UI читает только purchaseHistory.
 function FarmShopPhone:normalizePurchase(rawLoads, financeData)
-    local entries = {}
+    -- 1. Сначала агрегируем все снимки по itemName
+    local aggregated = {}
     local stamps = { self:getCurrentGameTime() }
+
     for _, snap in ipairs(rawLoads or {}) do
         snap.purchaseAmount = snap.totalPrice or snap.purchaseAmount or 0
         local first = (snap.items or {})[1] or {}
         local itemName = snap.itemName or first.name
-        if itemName == nil or itemName == "" then
-            itemName = "unknown"
-        end
+        if itemName == nil or itemName == "" then itemName = "unknown" end
+
         local quantity = snap.quantity or 0
         if quantity <= 0 then
             for _, item in ipairs(snap.items or {}) do
@@ -657,32 +658,44 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
         if quantity <= 0 then
             quantity = math.max(1, snap.objectsCount or 1)
         end
+
         local unit = snap.unit or first.package or "piece"
-        local entry = {
-            itemName = itemName,
-            quantity = quantity,
-            unit = unit,
-            totalPrice = snap.purchaseAmount or 0,
-            storeName = self.orderStoreName or "",
-            timestamp = stamps[1],
-            -- Обратносовместимые поля для addPurchaseHistoryEntry:
-            purchaseAmount = snap.purchaseAmount or 0,
-            deliveryFee = 0,
-            callFee = 0,
-            items = { { name = itemName, package = unit, count = quantity } },
-            objectsCount = quantity,
-            time = snap.time or stamps
-        }
-        table.insert(entries, entry)
+        local price = snap.purchaseAmount or 0
+
+        if aggregated[itemName] == nil then
+            aggregated[itemName] = {
+                itemName = itemName,
+                quantity = 0,
+                unit = unit,
+                totalPrice = 0,
+                storeName = self.orderStoreName or "",
+                timestamp = stamps[1],
+                purchaseAmount = 0,
+                items = {},
+                objectsCount = 0,
+                time = snap.time or stamps
+            }
+        end
+        local agg = aggregated[itemName]
+        agg.quantity = agg.quantity + quantity
+        agg.totalPrice = agg.totalPrice + price
+        agg.purchaseAmount = agg.purchaseAmount + price
+        agg.objectsCount = agg.objectsCount + quantity
+        table.insert(agg.items, { name = itemName, package = unit, count = quantity })
     end
-    -- Минимальный тариф применяется один раз к ПОЛНОЙ сессии заказа,
-    -- а не отдельно к каждой строке: три мелких товара != 300 €.
+
+    -- 2. Превращаем в массив entries
+    local entries = {}
+    for _, agg in pairs(aggregated) do
+        table.insert(entries, agg)
+    end
+
+    -- 3. Минимальный тариф — один раз на сессию
     local sessionTotal = 0
     for _, entry in ipairs(entries) do
         sessionTotal = sessionTotal + (entry.totalPrice or 0)
     end
-    -- Расчёт комиссии вынесен в сервис: самовывоз всегда даёт 0,
-    -- доставка использует единую формулу с минимумом и потолком сессии.
+
     local sessionFee = 0
     if FarmShopPhoneServices ~= nil and FarmShopPhoneServices.deliveryFee ~= nil then
         sessionFee = FarmShopPhoneServices.deliveryFee({
@@ -706,8 +719,8 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
     if self.fulfillment ~= "delivery" or charged <= 0 then
         charged = (self.fulfillment == "delivery") and sessionFee or 0
     end
-    self:splitFeesAcrossSnapshots(entries, charged,
-        financeData and financeData.call or 0)
+
+    self:splitFeesAcrossSnapshots(entries, charged, financeData and financeData.call or 0)
     for _, entry in ipairs(entries) do
         entry.sessionOrderId = self.orderToken or 0
     end
