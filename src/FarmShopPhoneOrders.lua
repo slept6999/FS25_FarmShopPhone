@@ -370,25 +370,25 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                 package = detectPackageType(object)
                             end
                             -- Движок может загружать один файл несколько раз (паллеты, техника).
-                            -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
-                            -- Палеты — каждая отдельная единица товара, не схлопываем.
-                            -- Только "piece" (база+груз техники) схлопываем как 1 объект.
-                            local duplicate = false
-                            if package == "piece" then
-                                local existingList = batchItems
-                                self.purchaseSnapshots = self.purchaseSnapshots or {}
-                                local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
-                                if openSnap ~= nil and not openSnap.closed then
-                                    existingList = openSnap.items or {}
-                                end
-                                for _, existing in ipairs(existingList) do
-                                    if existing.name == itemName
-                                            and tostring(existing.sourceFile) == tostring(sourceFile) then
-                                        duplicate = true
-                                        break
-                                    end
-                                end
-                            end
+                                                        -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
+                                                        -- Палеты: движок спавнит базу + груз как 2 объекта, схлопываем как 1 по sourceFile.
+                                                        -- Только "piece" (база+груз техники) схлопываем как 1 объект.
+                                                        local duplicate = false
+                                                        if package == "piece" or package == "pallet" then
+                                                            local existingList = batchItems
+                                                            self.purchaseSnapshots = self.purchaseSnapshots or {}
+                                                            local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
+                                                            if openSnap ~= nil and not openSnap.closed then
+                                                                existingList = openSnap.items or {}
+                                                            end
+                                                            for _, existing in ipairs(existingList) do
+                                                                if existing.name == itemName
+                                                                        and tostring(existing.sourceFile) == tostring(sourceFile) then
+                                                                    duplicate = true
+                                                                    break
+                                                                end
+                                                            end
+                                                        end
                 if not duplicate then
                     local item = {
                         name = itemName, package = package,
