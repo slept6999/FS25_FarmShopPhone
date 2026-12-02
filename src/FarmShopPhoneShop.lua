@@ -222,20 +222,22 @@ function FarmShopPhone:openShop()
                 return { ok = true, store = store }
             end,
             apply = function(plan)
-                if self.fulfillment ~= "delivery" or plan == nil or #plan.points == 0 then
-                    error("Нет точек доставки для размещения")
+                -- Подход storeDeliveries: одна точка deliveryTarget, модифицируем spawnPlaces[1] in-place.
+                -- plan не используется для спавна — игра сама размещает паллеты в указанной области.
+                if self.fulfillment ~= "delivery" or self.deliveryTarget == nil then
+                    error("Нет точки доставки для размещения")
                 end
                 if FarmShopPhonePlacement == nil then
                     error("Модуль размещения недоступен")
                 end
-                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, plan)
+                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget)
                 if not ok or result ~= true then
                     error(tostring(failReason or result))
                 end
                 return FarmShopPhoneServices.Spawner.track(
                     "fsp_placement_" .. tostring(self.orderToken),
                     function() FarmShopPhonePlacement.restore() end,
-                    plan)
+                    self.deliveryTarget)
             end
         })
     else
