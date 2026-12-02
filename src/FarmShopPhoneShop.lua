@@ -1,4 +1,4 @@
--- FarmShopPhoneShop.lua - модуль FS25 Farm Shop Phone (минимум: только подмена spawnPlaces[1]).
+-- FarmShopPhoneShop.lua — модуль FS25 Farm Shop Phone (минимум: только подмена spawnPlaces).
 -- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
 
 local function getText(name)
@@ -154,7 +154,7 @@ function FarmShopPhone:openShop()
                     GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
             end
         else
-            -- Подменяем spawnPlaces[1] in-place (подход storeDeliveries)
+            -- Подменяем spawnPlaces in-place (подход storeDeliveres)
             if FarmShopPhonePlacement ~= nil then
                 local ok, reason = FarmShopPhonePlacement.apply(store, self.deliveryTarget)
                 if not ok then
@@ -226,7 +226,7 @@ function FarmShopPhone:prepareDelivery(store)
         end
         return false
     end
-    -- Подменяем spawnPlaces[1] in-place (подход storeDeliveries)
+    -- Подменяем spawnPlaces in-place (подход storeDeliveres)
     if FarmShopPhonePlacement ~= nil then
         local ok, reason = FarmShopPhonePlacement.apply(store, self.deliveryTarget)
         if not ok then
