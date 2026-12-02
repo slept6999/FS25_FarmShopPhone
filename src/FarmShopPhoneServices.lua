@@ -331,9 +331,14 @@ function FarmShopPhoneServices.plan(ctx)
     for _, t in pairs(types) do table.insert(typeList, t) end
     table.sort(typeList, function(a,b) return (a.width*a.length) > (b.width*b.length) end)
 
-    -- Если нет товаров для размещения, возвращаем пустой план
+    -- Если нет товаров для размещения (товары ещё не выбраны на момент открытия
+    -- магазина), генерируем точки с типом паллеты по умолчанию, чтобы план не был пустым.
+    -- Количество точек определяется maxLayers (2 яруса × 4×4 = до 32 точек).
     if #typeList == 0 then
-        return { mode = "delivery", points = {} }
+        table.insert(typeList, {
+            width = 1.2, height = 1.0, length = 2.4,
+            count = 16, remaining = 16
+        })
     end
 
     -- ОБРАТНАЯ СОВМЕСТИМОСТЬ: если заданы radii/slots — используем старый кольцевой алгоритм
