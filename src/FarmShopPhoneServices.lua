@@ -435,35 +435,61 @@ function FarmShopPhoneServices.plan(ctx)
             return true
         end
 
-        -- Генерация сетки позиций 5x5 (или gridSize x gridSize) ПЕРЕД игроком в направлении взгляда
-        local gridPositions = {}
-        local halfGrid = math.floor(gridSize / 2)
-        local startX = -halfGrid * cellSize
-        local startZ = 0  -- начинаем с позиции игрока (0), не от -halfGrid
+        -- Генерация квадратов 4×4, расширяющихся от игрока по направлению взгляда.
+        -- Подход по Obsidian отчёту (раздел 6): квадратная плитка 4×4, примыкающая к игроку,
+        -- затем следующие квадраты дальше от игрока, все позиции сортируются по расстоянию.
+        local squareSize = 4  -- 4×4 ячеек
+        local cellStep = cellSize
+        local maxRadiusSq = maxRadius * maxRadius
+        local candidateCells = {}
+        local squareIndex = 0
 
-        for gx = 0, gridSize - 1 do
-            for gz = 0, gridSize - 1 do
-                local localX = startX + gx * cellSize
-                local localZ = startZ + gz * cellSize
-                -- Поворот относительно игрока (localX = вправо/влево, localZ = вперёд/назад)
-                -- localZ = 0 — это позиция игрока, gz=0 -> localZ=0 (под ногами), gz=1 -> cellSize вперёд
-                local worldX = player.x + localX * dirX + localZ * perpX
-                local worldZ = player.z + localX * dirZ + localZ * perpZ
-                table.insert(gridPositions, {x = worldX, z = worldZ, localX = localX, localZ = localZ})
+        -- Генерируем квадраты пока не наберем достаточно мест или не дойдём до maxRadius
+        while true do
+            -- Начинаем на 1 ячейку впереди игрока, чтобы паллеты не заспавнились под ногами
+            local zOffset = squareIndex * squareSize * cellStep + cellStep
+            local farthestZ = zOffset + (squareSize - 1) * cellStep
+            local farthestX = ((squareSize - 1) / 2) * cellStep
+            local farthestDistSq = farthestZ * farthestZ + farthestX * farthestX
+            if farthestDistSq > maxRadiusSq and squareIndex > 0 then
+                break
             end
+
+            for gx = 0, squareSize - 1 do
+                local localX = (gx - (squareSize - 1) / 2) * cellStep
+                for gz = 0, squareSize - 1 do
+                    local localZ = zOffset + gz * cellStep
+                    local worldX = player.x + localX * dirX + localZ * perpX
+                    local worldZ = player.z + localX * dirZ + localZ * perpZ
+                    local distSq = (worldX - player.x)^2 + (worldZ - player.z)^2
+                    table.insert(candidateCells, {
+                        x = worldX, z = worldZ,
+                        localX = localX, localZ = localZ,
+                        distSq = distSq,
+                        squareIndex = squareIndex
+                    })
+                end
+            end
+
+            -- Достаточно слотов для всех паллет (с учётом слоёв)
+            local estimatedSlots = #candidateCells * maxLayers
+            if estimatedSlots >= needed then
+                break
+            end
+
+            squareIndex = squareIndex + 1
+            if squareIndex > 50 then break end  -- страховка от бесконечного цикла
         end
 
-        -- Сортируем позиции по расстоянию до игрока (ближайшие первыми)
-        table.sort(gridPositions, function(a, b)
-            local da = (a.x - player.x)^2 + (a.z - player.z)^2
-            local db = (b.x - player.x)^2 + (b.z - player.z)^2
-            return da < db
+        -- Сортируем все позиции по расстоянию от игрока (ближайшие первыми)
+        table.sort(candidateCells, function(a, b)
+            return a.distSq < b.distSq
         end)
 
         local points = {}
 
-        -- Размещение: для каждой позиции сетки — сначала Layer 0, потом Layer 1, 2...
-        for _, pos in ipairs(gridPositions) do
+        -- Размещение: для каждой позиции — сначала Layer 0, потом Layer 1, 2...
+        for _, pos in ipairs(candidateCells) do
             if #points >= needed then break end
 
             local x, z = pos.x, pos.z
