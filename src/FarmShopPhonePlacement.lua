@@ -1,4 +1,5 @@
--- FarmShopPhonePlacement.lua - подменa места спавна (подход storeDeliveries: IN PLACE, без проверок).
+-- FarmShopPhonePlacement.lua — подмена места спавна (подход storeDeliveres: IN PLACE, без проверок).
+-- Модифицирует только одну запись spawnPlaces[1] (или storeSpawnPlaces[1] для техники).
 -- Игра сама размещает паллеты/технику в указанной области.
 
 FarmShopPhonePlacement = {}
@@ -84,6 +85,7 @@ function FarmShopPhonePlacement.apply(store, target)
     end
 
     saveFields(place)
+    -- Модифицируем поля существующей записи IN PLACE (подход storeDeliveres)
     place.startX, place.startY, place.startZ = target[1], target[2], target[3]
     place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
     place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]

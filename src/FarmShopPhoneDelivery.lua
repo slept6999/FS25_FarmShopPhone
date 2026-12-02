@@ -1,5 +1,5 @@
--- FarmShopPhoneDelivery.lua - точка доставки (подход storeDeliveries: без проверок, без валидации).
--- Просто вычисляет позицию перед игроком по направлению камеры.
+-- FarmShopPhoneDelivery.lua — точка доставки (подход storeDeliveres: без проверок, без валидации).
+-- Просто вычисляет позицию перед игроком по направлению камеры, как в storeDeliveres.
 
 local function getText(name)
     return g_i18n:getText(name)
@@ -39,7 +39,7 @@ local function getDeliveryPosition(distance)
     return cx, groundY, cz, 0, 0, 0, dirX, dirZ, perpX, perpZ
 end
 
---- Подготовить точку доставки перед игроком (без проверок, как storeDeliveries).
+--- Подготовить точку доставки перед игроком (без проверок, как storeDeliveres).
 function FarmShopPhone:prepareDeliveryTarget(store, size)
     size = size or { width = 2.0, height = 1.2, length = 2.4 }
     self.deliverySize = size
