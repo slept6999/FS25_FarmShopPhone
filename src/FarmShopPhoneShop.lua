@@ -25,6 +25,19 @@ local function playerMovedDistance(before)
     return math.sqrt((x - before[1]) ^ 2 + (y - before[2]) ^ 2 + (z - before[3]) ^ 2)
 end
 
+local function fallBackToPickup(phone, reason)
+    phone.fulfillment = "pickup"
+    phone.deliveryTarget = nil
+    print("[FarmShopPhone][Delivery] Delivery placement unavailable; using pickup (" ..
+        tostring(reason) .. ").")
+    if g_currentMission ~= nil and g_currentMission.hud ~= nil then
+        g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
+            phone:getText("FSP_DELIVERY_UNSAFE"), nil,
+            GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
+    end
+    return false
+end
+
 --- Открывает штатный интерфейс выбранной торговой точки.
 function FarmShopPhone:openStoreInterface(store)
     if store == nil then
@@ -143,25 +156,9 @@ function FarmShopPhone:openShop()
 
     self.orderStore = store
 
-    -- Подготовка точки доставки (подход storeDeliveres: без проверок, просто позиция перед игроком)
+    -- Перед каждым открытием магазина точка заново вычисляется по текущей позиции игрока.
     if self.fulfillment == "delivery" then
-        if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
-            self.fulfillment = "pickup"
-            self.deliveryTarget = nil
-            if g_currentMission ~= nil and g_currentMission.hud ~= nil then
-                g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
-                    FarmShopPhone:getText("FSP_DELIVERY_UNSAFE"), nil,
-                    GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
-            end
-        else
-            -- Подменяем spawnPlaces in-place (подход storeDeliveres)
-            if FarmShopPhonePlacement ~= nil then
-                local ok, reason = FarmShopPhonePlacement.apply(store, self.deliveryTarget)
-                if not ok then
-                    print("[FarmShopPhone][Placement] Apply failed: " .. tostring(reason))
-                end
-            end
-        end
+        self:prepareDelivery(store)
     end
 
     self:closePhone()
@@ -177,7 +174,7 @@ function FarmShopPhone:openShop()
     end
 
     if not opened then
-        local moved = FarmShopPhone:playerMovedDistance(self.debugPlayerBefore)
+        local moved = playerMovedDistance(self.debugPlayerBefore)
         print(string.format("[FarmShopPhone][UI] Store interface could not be opened: name=%s kind=%s mode=%s placeable=%s trigger=%s reason=open_interface_failed playerDistance=%.1f playerTeleported=%s",
             tostring(store.name), tostring(store.kind), tostring(store.openMode),
             store.placeable ~= nil and "yes" or "no", store.triggerObject ~= nil and "yes" or "no",
@@ -187,7 +184,7 @@ function FarmShopPhone:openShop()
         return false
     end
 
-    local moved = FarmShopPhone:playerMovedDistance(self.debugPlayerBefore)
+    local moved = playerMovedDistance(self.debugPlayerBefore)
     print(string.format("[FarmShopPhone][UI] Store interface opened: name=%s kind=%s mode=%s placeable=%s playerDistance=%.1f playerTeleported=%s",
         tostring(store.name), tostring(store.kind), tostring(store.openMode),
         store.placeable ~= nil and "yes" or "no", moved, tostring(moved > 1.0)))
@@ -216,22 +213,21 @@ function FarmShopPhone:prepareDelivery(store)
         return true
     end
     if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
-        print("[FarmShopPhone][Delivery] Delivery placement unavailable, falling back to pickup")
-        self.fulfillment = "pickup"
-        self.deliveryTarget = nil
-        if g_currentMission ~= nil and g_currentMission.hud ~= nil then
-            g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
-                FarmShopPhone:getText("FSP_DELIVERY_UNSAFE"), nil,
-                GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
-        end
-        return false
+        return fallBackToPickup(self, "player position unavailable")
     end
-    -- Подменяем spawnPlaces in-place (подход storeDeliveres)
-    if FarmShopPhonePlacement ~= nil then
-        local ok, reason = FarmShopPhonePlacement.apply(store, self.deliveryTarget)
-        if not ok then
-            print("[FarmShopPhone][Placement] Apply failed: " .. tostring(reason))
-        end
+
+    if FarmShopPhonePlacement == nil or FarmShopPhonePlacement.apply == nil then
+        return fallBackToPickup(self, "placement module unavailable")
     end
+
+    local callOk, applied, reason = pcall(
+        FarmShopPhonePlacement.apply, store, self.deliveryTarget)
+    if not callOk or not applied then
+        if FarmShopPhonePlacement.restore ~= nil then
+            FarmShopPhonePlacement.restore()
+        end
+        return fallBackToPickup(self, callOk and reason or applied)
+    end
+
     return true
 end

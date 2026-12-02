@@ -15,12 +15,13 @@ function FarmShopPhone:prepareDeliveryTarget(store, size)
     self.deliverySize = size
 
     local cam = getCamera()
-    if cam == nil then
+    local terrainRootNode = g_currentMission ~= nil and g_currentMission.terrainRootNode or nil
+    if cam == nil or terrainRootNode == nil then
         return false
     end
 
     local x, y, z = localToWorld(cam, -2.45, 0, -10)
-    y = getTerrainHeightAtWorldPos(g_currentMission.terrainRootNode, x, 0, z)
+    y = getTerrainHeightAtWorldPos(terrainRootNode, x, y, z)
 
     local dx, _, dz = localDirectionToWorld(cam, 0, 0, 1)
     local rx, ry, rz = getWorldRotation(cam)

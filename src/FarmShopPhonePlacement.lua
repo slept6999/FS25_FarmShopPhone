@@ -9,6 +9,7 @@ local active = false
 local activeKind = nil
 
 local OVERRIDABLE_FIELDS = {
+    "x", "y", "z",
     "startX", "startY", "startZ",
     "rotX", "rotY", "rotZ",
     "dirX", "dirY", "dirZ",
@@ -20,7 +21,7 @@ local function saveFields(place)
     if savedFields[place] ~= nil then return end
     local saved = {}
     for _, field in ipairs(OVERRIDABLE_FIELDS) do
-        saved[field] = place[field]
+        saved[field] = { value = place[field] }
     end
     savedFields[place] = saved
 end
@@ -28,8 +29,8 @@ end
 local function restoreFields(place)
     local saved = savedFields[place]
     if saved == nil then return end
-    for field, value in pairs(saved) do
-        place[field] = value
+    for field, state in pairs(saved) do
+        place[field] = state.value
     end
     savedFields[place] = nil
 end
@@ -62,6 +63,7 @@ function FarmShopPhonePlacement.apply(store, target)
 
     local kind = store ~= nil and store.kind or nil
     local modified = 0
+    local palletModified = 0
 
     -- Подход storeDeliveres: модифицируем все записи g_currentMission.storeSpawnPlaces
     -- для всех типов магазинов (техника и паллеты), без разделения по специализации.
@@ -99,15 +101,19 @@ function FarmShopPhonePlacement.apply(store, target)
                         if target[13] ~= nil then place.teleportX = target[13] end
                         if target[14] ~= nil then place.teleportY = target[14] end
                         if target[15] ~= nil then place.teleportZ = target[15] end
-                        -- Также продублируем в startX/Y/Z для полноты покрытия
-                        place.startX, place.startY, place.startZ = target[1], target[2], target[3]
                         modified = modified + 1
+                        palletModified = palletModified + 1
                     end
                     FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
                     FarmShopPhone.patchedSpawners[spawner] = true
                 end
             end
         end
+    end
+
+    if kind == "palletBuying" and palletModified == 0 then
+        FarmShopPhonePlacement.restore()
+        return false, "нет точек спавна паллет для модификации"
     end
 
     if modified == 0 then
