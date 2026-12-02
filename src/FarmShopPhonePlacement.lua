@@ -1,5 +1,5 @@
 -- FarmShopPhonePlacement.lua — подмена места спавна (подход storeDeliveres: IN PLACE, без проверок).
--- Модифицирует только одну запись storeSpawnPlaces[1] (как в модуле Store Deliveres).
+-- Модифицирует все записи spawnPlaces / storeSpawnPlaces на координаты игрока.
 -- Игра сама размещает паллеты/технику в указанной области.
 
 FarmShopPhonePlacement = {}
@@ -63,22 +63,24 @@ function FarmShopPhonePlacement.apply(store, target)
     local kind = store ~= nil and store.kind or nil
     local modified = 0
 
-    -- Подход storeDeliveres: модифицируем g_currentMission.storeSpawnPlaces[1] для всех типов
+    -- Подход storeDeliveres: модифицируем все записи g_currentMission.storeSpawnPlaces
+    -- для всех типов магазинов (техника и паллеты), без разделения по специализации.
     local mission = g_currentMission
-    if mission ~= nil and mission.storeSpawnPlaces ~= nil and #mission.storeSpawnPlaces > 0 then
-        local place = mission.storeSpawnPlaces[1]
-        saveFields(place)
-        place.startX, place.startY, place.startZ = target[1], target[2], target[3]
-        place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
-        place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
-        place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
-        if target[13] ~= nil then place.teleportX = target[13] end
-        if target[14] ~= nil then place.teleportY = target[14] end
-        if target[15] ~= nil then place.teleportZ = target[15] end
-        modified = modified + 1
+    if mission ~= nil and mission.storeSpawnPlaces ~= nil then
+        for _, place in ipairs(mission.storeSpawnPlaces) do
+            saveFields(place)
+            place.startX, place.startY, place.startZ = target[1], target[2], target[3]
+            place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
+            place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
+            place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
+            if target[13] ~= nil then place.teleportX = target[13] end
+            if target[14] ~= nil then place.teleportY = target[14] end
+            if target[15] ~= nil then place.teleportZ = target[15] end
+            modified = modified + 1
+        end
     end
 
-    -- Для паллетных магазинов также модифицируем palletSpawner.spawnPlaces[1]
+    -- Для паллетных магазинов также модифицируем все записи palletSpawner.spawnPlaces
     -- (PalletSpawner использует свой список, а не общий storeSpawnPlaces).
     -- Поля в spawnPlaces называются x/y/z (не startX/Y/Z как в storeSpawnPlaces).
     if kind == "palletBuying" then
@@ -87,19 +89,20 @@ function FarmShopPhonePlacement.apply(store, target)
             local station = placeable.spec_palletBuyingStation
             if station ~= nil then
                 local spawner = station.palletSpawner
-                if spawner ~= nil and spawner.spawnPlaces ~= nil and #spawner.spawnPlaces > 0 then
-                    local place = spawner.spawnPlaces[1]
-                    saveFields(place)
-                    place.x, place.y, place.z = target[1], target[2], target[3]
-                    place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
-                    place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
-                    place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
-                    if target[13] ~= nil then place.teleportX = target[13] end
-                    if target[14] ~= nil then place.teleportY = target[14] end
-                    if target[15] ~= nil then place.teleportZ = target[15] end
-                    -- Также продублируем в startX/Y/Z для полноты покрытия
-                    place.startX, place.startY, place.startZ = target[1], target[2], target[3]
-                    modified = modified + 1
+                if spawner ~= nil and spawner.spawnPlaces ~= nil then
+                    for _, place in ipairs(spawner.spawnPlaces) do
+                        saveFields(place)
+                        place.x, place.y, place.z = target[1], target[2], target[3]
+                        place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
+                        place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
+                        place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
+                        if target[13] ~= nil then place.teleportX = target[13] end
+                        if target[14] ~= nil then place.teleportY = target[14] end
+                        if target[15] ~= nil then place.teleportZ = target[15] end
+                        -- Также продублируем в startX/Y/Z для полноты покрытия
+                        place.startX, place.startY, place.startZ = target[1], target[2], target[3]
+                        modified = modified + 1
+                    end
                     FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
                     FarmShopPhone.patchedSpawners[spawner] = true
                 end
