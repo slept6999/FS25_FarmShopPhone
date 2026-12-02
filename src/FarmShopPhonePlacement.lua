@@ -177,6 +177,19 @@ function FarmShopPhonePlacement.apply(store, plan)
         "[FarmShopPhone][Placement] Delivery override: kind=%s, places=%d, points=%d",
         tostring(kind), #places, needed
     ))
+    -- Сохраняем точки плана для перемещения созданных паллет через хук onSpawnSearchFinished.
+    -- PalletSpawner использует только spawnPlaces[1], поэтому остальные паллеты
+    -- нужно переместить в позиции из плана после создания объектом.
+    if FarmShopPhone ~= nil then
+        FarmShopPhone.deliveryPlanPoints = {}
+        for _, p in ipairs(points) do
+            table.insert(FarmShopPhone.deliveryPlanPoints, {
+                x = p.x, y = p.y, z = p.z,
+                dirX = p.dirX, dirZ = p.dirZ,
+                dirPerpX = p.dirPerpX, dirPerpZ = p.dirPerpZ,
+            })
+        end
+    end
     return true, nil
 end
 

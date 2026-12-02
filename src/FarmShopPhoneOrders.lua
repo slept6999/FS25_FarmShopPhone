@@ -255,6 +255,41 @@ function FarmShopPhone:installPurchaseHooks()
                 -- заказа доставки. Посторонние вызовы состояние не меняют.
                 FarmShopPhone:onDeliveryPlacementFailed("no_space")
             end
+
+            -- Перемещаем созданную паллету в следующую точку из плана.
+            -- PalletSpawner использует только spawnPlaces[1], поэтому остальные паллеты
+            -- нужно переместить в позиции из плана (квадрат 4x4, 2 яруса) после создания.
+            if FarmShopPhone.deliveryPlanPoints ~= nil and #FarmShopPhone.deliveryPlanPoints > 0
+                    and FarmShopPhone.orderActive and not FarmShopPhone.orderSettled
+                    and FarmShopPhone.fulfillment == "delivery" then
+                local obj = nil
+                if location ~= nil then
+                    if type(location) == "table" then
+                        obj = location.rootNode or location.node or location
+                    else
+                        obj = location
+                    end
+                end
+                if obj == nil and self.currentObjectToSpawn ~= nil then
+                    obj = self.currentObjectToSpawn
+                end
+                if obj ~= nil then
+                    local point = table.remove(FarmShopPhone.deliveryPlanPoints, 1)
+                    if point ~= nil then
+                        local x = point.x or 0
+                        local y = point.y or 0
+                        local z = point.z or 0
+                        if setWorldTranslation ~= nil then
+                            setWorldTranslation(obj, x, y, z)
+                        elseif setTranslation ~= nil then
+                            setTranslation(obj, x, y, z)
+                        end
+                        print(string.format(
+                            "[FarmShopPhone][Placement] Moved pallet to X=%.1f Y=%.1f Z=%.1f (plan points left=%d)",
+                            x, y, z, #FarmShopPhone.deliveryPlanPoints))
+                    end
+                end
+            end
         end)
         print("[FarmShopPhone][Purchase] Hook installed: PalletSpawner placement failure")
     end
@@ -727,7 +762,18 @@ function FarmShopPhone:refreshDeliveryPlacement()
             self.deliverySize or FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
         return false
     end
-    local ok, result = pcall(FarmShopPhonePlacement.apply, self.orderStore, self.deliveryTarget)
+    -- Используем первую точку из плана (если есть), иначе deliveryTarget (одна точка).
+    local applyTarget = self.deliveryTarget
+    if FarmShopPhone.deliveryPlanPoints ~= nil and #FarmShopPhone.deliveryPlanPoints > 0 then
+        local p = FarmShopPhone.deliveryPlanPoints[1]
+        applyTarget = {
+            p.x, p.y, p.z,
+            0, 0, 0,
+            p.dirX or 1, 0, p.dirZ or 0,
+            p.dirPerpX or 0, 0, p.dirPerpZ or 0
+        }
+    end
+    local ok, result = pcall(FarmShopPhonePlacement.apply, self.orderStore, applyTarget)
     if not ok or result ~= true then
         return false
     end
