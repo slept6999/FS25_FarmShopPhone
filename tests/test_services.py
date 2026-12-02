@@ -406,7 +406,7 @@ class TestHistoryCache(unittest.TestCase):
 class TestLegacyRemoval(unittest.TestCase):
     def setUp(self):
         self.lua = load_service()
-        for name in ("FarmShopPhoneCore.lua", "FarmShopPhonePlacement.lua", "FarmShopPhoneSpawner.lua"):
+        for name in ("FarmShopPhoneCore.lua", "FarmShopPhonePlacement.lua"):
             with open(os.path.join(ROOT, "src", name), encoding="utf-8-sig") as handle:
                 self.lua.execute(handle.read())
 
@@ -424,32 +424,24 @@ class TestLegacyRemoval(unittest.TestCase):
         self.assertTrue(self.lua.eval("placementCalled"))
         self.assertFalse(self.lua.eval("legacyCalled"))
 
-    def test_spawner_still_builds_ring_after_cleanup(self):
+    def test_placement_apply_overrides_single_point(self):
         self.lua.execute("""
-            base = {startX=1,startY=0,startZ=1,rotX=0,rotY=0,rotZ=0,
-                    dirX=1,dirY=0,dirZ=0,startNode=7,width=2,length=3}
-            target = {10,0,20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1}
-            points = FarmShopPhone:buildRingSpawnPlaces(base, target, 8)
-            hasNode = points[1].startNode ~= nil
-            x1, z1 = points[1].startX, points[1].startZ
-            x2, z2 = points[2].startX, points[2].startZ
+            local base = {startX=1,startY=0,startZ=1,rotX=0,rotY=0,rotZ=0,
+                          dirX=1,dirY=0,dirZ=0,startNode=7,width=2,length=3}
+            local store = {kind="vehicleBuying"}
+            local mission = {storeSpawnPlaces={{startX=100,startY=0,startZ=100}}}
+            g_currentMission = mission
+            local target = {10, 0, 20, 0, 0, 0, 1, 0, 0, 0, 0, 1}
+            FarmShopPhone.deliveryOriginNode = {name="origin"}
+            entityExists = function() return true end
+            test_ok, test_err = FarmShopPhonePlacement.apply(store, target)
+            test_list = mission.storeSpawnPlaces
         """)
-        self.assertEqual(self.lua.eval("#points"), 8)
-        self.assertTrue(self.lua.eval("hasNode"))
-        self.assertNotEqual(self.lua.eval("x1"), self.lua.eval("x2"))
-        self.assertNotEqual(self.lua.eval("z1"), self.lua.eval("z2"))
-
-    def test_build_ring_without_isAlive_global(self):
-        self.lua.execute("""
-            isAlive = nil
-            FarmShopPhone.deliveryOriginNode = {name="existing"}
-            base = {startX=1,startY=0,startZ=1,rotX=0,rotY=0,rotZ=0,
-                    dirX=1,dirY=0,dirZ=0,startNode=7,width=2,length=3}
-            target = {10,0,20,dirX=1,dirZ=0,dirPerpX=0,dirPerpZ=1}
-            points = FarmShopPhone:buildRingSpawnPlaces(base, target, 4)
-        """)
-        self.assertEqual(self.lua.eval("#points"), 4)
-        self.assertIsNotNone(self.lua.eval("points[1].startNode"))
+        self.assertTrue(self.lua.eval("test_ok"))
+        self.assertEqual(self.lua.eval("#test_list"), 1)
+        self.assertEqual(self.lua.eval("test_list[1].startX"), 10)
+        self.assertEqual(self.lua.eval("test_list[1].startZ"), 20)
+        self.assertIsNone(self.lua.eval("test_list[1].teleportX"))
 
 
 class TestStackedPlacement(unittest.TestCase):

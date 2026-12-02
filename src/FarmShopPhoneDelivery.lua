@@ -1,5 +1,5 @@
--- FarmShopPhoneDelivery.lua -- модуль доставки FS25 Farm Shop Phone.
--- Подход storeDeliveries: подмена storeSpawnPlaces[1], игра сама ставит паллеты.
+-- FarmShopPhoneDelivery.lua -- модуль валидации доставки FS25 Farm Shop Phone.
+-- Выбирает и проверяет точку доставки перед игроком.
 
 local function getText(name)
     return g_i18n:getText(name)
@@ -210,61 +210,13 @@ function FarmShopPhone:prepareDeliveryTarget(store, size)
     return true
 end
 
---- Подмена storeSpawnPlaces[1] на точку доставки.
--- Игра сама разместит паллеты/технику в этой точке.
-function FarmShopPhone:beginSpawnOverride()
-    if self.deliveryTarget == nil then return false end
-
-    local target = self.deliveryTarget
-    local storePlace = g_currentMission.storeSpawnPlaces[1]
-    if storePlace == nil then return false end
-
-    -- Сохраняем оригинальные значения для восстановления
-    self.storedSpawnPlace = {
-        startX = storePlace.startX, startY = storePlace.startY, startZ = storePlace.startZ,
-        rotX = storePlace.rotX, rotY = storePlace.rotY, rotZ = storePlace.rotZ,
-        dirX = storePlace.dirX, dirY = storePlace.dirY, dirZ = storePlace.dirZ,
-        dirPerpX = storePlace.dirPerpX, dirPerpY = storePlace.dirPerpY, dirPerpZ = storePlace.dirPerpZ,
-        teleportX = storePlace.teleportX, teleportY = storePlace.teleportY, teleportZ = storePlace.teleportZ,
-    }
-
-    -- Подменяем точку спавна
-    storePlace.startX, storePlace.startY, storePlace.startZ = target[1], target[2], target[3]
-    storePlace.rotX, storePlace.rotY, storePlace.rotZ = target[4], target[5], target[6]
-    storePlace.dirX, storePlace.dirY, storePlace.dirZ = target[7], target[8], target[9]
-    storePlace.dirPerpX, storePlace.dirPerpY, storePlace.dirPerpZ = target[10], target[11], target[12]
-    storePlace.teleportX, storePlace.teleportY, storePlace.teleportZ = nil, nil, nil
-
-    print(string.format("[FarmShopPhone] Delivery spawn override: X=%.1f Y=%.1f Z=%.1f", target[1], target[2], target[3]))
-    return true
-end
-
---- Восстановление оригинальных мест спавна.
-function FarmShopPhone:restoreSpawnPlaces()
-    if self.storedSpawnPlace == nil then return true end
-
-    local storePlace = g_currentMission.storeSpawnPlaces[1]
-    if storePlace == nil then return false end
-
-    local s = self.storedSpawnPlace
-    storePlace.startX, storePlace.startY, storePlace.startZ = s.startX, s.startY, s.startZ
-    storePlace.rotX, storePlace.rotY, storePlace.rotZ = s.rotX, s.rotY, s.rotZ
-    storePlace.dirX, storePlace.dirY, storePlace.dirZ = s.dirX, s.dirY, s.dirZ
-    storePlace.dirPerpX, storePlace.dirPerpY, storePlace.dirPerpZ = s.dirPerpX, s.dirPerpY, s.dirPerpZ
-    storePlace.teleportX, storePlace.teleportY, storePlace.teleportZ = s.teleportX, s.teleportY, s.teleportZ
-
-    self.storedSpawnPlace = nil
-    print("[FarmShopPhone] Spawn places restored")
-    return true
-end
-
 --- Обновление точки доставки при движении игрока (опционально).
 function FarmShopPhone:refreshDeliveryPlacement()
     if self.fulfillment ~= "delivery" or self.orderStore == nil then return false end
     return self:prepareDeliveryTarget(self.orderStore, self.deliverySize)
 end
 
--- Экспорт функций для совместимости
+-- Экспорт функции валидации для совместимости
 FarmShopPhone.validateDeliveryLocation = function(x, z, size)
     local ok, _, groundY = validateDeliveryLocation(x, z, size)
     return ok

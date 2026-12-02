@@ -228,7 +228,7 @@ function FarmShopPhone:openShop()
                 if FarmShopPhonePlacement == nil then
                     error("Модуль размещения недоступен")
                 end
-                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget, plan)
+                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget)
                 if not ok or result ~= true then
                     error(tostring(failReason or result))
                 end
