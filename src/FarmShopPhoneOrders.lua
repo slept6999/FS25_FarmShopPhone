@@ -365,41 +365,58 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                 itemName = storeName
             end
             if itemName ~= nil and (quantity == nil or not itemAdded) then
-                            local package = detectPackageFromText(sourceFile)
-                            if package == "piece" then
-                                package = detectPackageType(object)
+                                local package = detectPackageFromText(sourceFile)
+                                if package == "piece" then
+                                    package = detectPackageType(object)
+                                end
+                                -- Движок может загружать один файл несколько раз (паллеты, техника).
+                                -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
+                                -- Палеты: движок создаёт base+load для КАЖДОЙ паллеты (2 объекта на паллету).
+                                -- НЕ схлопываем паллеты по sourceFile — используем quantity из конфига покупки.
+                                -- Только "piece" (база+груз техники) схлопываем как 1 объект.
+                                local duplicate = false
+                                local existingList = batchItems
+                                self.purchaseSnapshots = self.purchaseSnapshots or {}
+                                local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
+                                if openSnap ~= nil and not openSnap.closed then
+                                    existingList = openSnap.items or {}
+                                end
+                                if package == "piece" then
+                                    -- Техника: base+load = 1 техника, дедуплицируем по sourceFile
+                                    for _, existing in ipairs(existingList) do
+                                        if existing.name == itemName
+                                                and tostring(existing.sourceFile) == tostring(sourceFile) then
+                                            duplicate = true
+                                            break
+                                        end
+                                    end
+                                elseif package == "pallet" then
+                                    -- Палеты: НЕ дедуплицируем по sourceFile.
+                                    -- Группируем по name+sourceFile, count = quantity из конфига покупки.
+                                    -- Проверяем, есть ли уже такая позиция в batchItems
+                                    for _, existing in ipairs(existingList) do
+                                        if existing.name == itemName
+                                                and tostring(existing.sourceFile) == tostring(sourceFile)
+                                                and existing.package == "pallet" then
+                                            -- Уже есть такая палета, обновляем count = quantity
+                                            existing.count = quantity or existing.count
+                                            duplicate = true
+                                            break
+                                        end
+                                    end
+                                end
+                                -- Мешки (bag) и прочие: не дедуплицируем, каждый объект = отдельная единица
+                                if not duplicate then
+                                    local item = {
+                                        name = itemName, package = package,
+                                        count = quantity or 1, sourceFile = sourceFile
+                                    }
+                                    self.evidenceItems = self.evidenceItems or {}
+                                    table.insert(self.evidenceItems, item)
+                                    table.insert(batchItems, item)
+                                    itemAdded = true
+                                end
                             end
-                            -- Движок может загружать один файл несколько раз (паллеты, техника).
-                                                        -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
-                                                        -- Палеты: движок спавнит базу + груз как 2 объекта, схлопываем как 1 по sourceFile.
-                                                        -- Только "piece" (база+груз техники) схлопываем как 1 объект.
-                                                        local duplicate = false
-                                                        if package == "piece" or package == "pallet" then
-                                                            local existingList = batchItems
-                                                            self.purchaseSnapshots = self.purchaseSnapshots or {}
-                                                            local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
-                                                            if openSnap ~= nil and not openSnap.closed then
-                                                                existingList = openSnap.items or {}
-                                                            end
-                                                            for _, existing in ipairs(existingList) do
-                                                                if existing.name == itemName
-                                                                        and tostring(existing.sourceFile) == tostring(sourceFile) then
-                                                                    duplicate = true
-                                                                    break
-                                                                end
-                                                            end
-                                                        end
-                if not duplicate then
-                    local item = {
-                        name = itemName, package = package,
-                        count = quantity or 1, sourceFile = sourceFile
-                    }
-                    self.evidenceItems = self.evidenceItems or {}
-                    table.insert(self.evidenceItems, item)
-                    table.insert(batchItems, item)
-                    itemAdded = true
-                end
-            end
         end
     end
     if count == 0 then
