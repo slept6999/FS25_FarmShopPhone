@@ -1,4 +1,4 @@
-﻿-- FarmShopPhoneShop.lua вЂ” модуль FS25 Farm Shop Phone.
+-- FarmShopPhoneShop.lua - модуль FS25 Farm Shop Phone (минимум: только подмена spawnPlaces[1]).
 -- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
 
 local function getText(name)
@@ -26,7 +26,6 @@ local function playerMovedDistance(before)
 end
 
 --- Открывает штатный интерфейс выбранной торговой точки.
--- Способ открытия берётся из проверенного ранее openMode (см. getStoreOpenMode).
 function FarmShopPhone:openStoreInterface(store)
     if store == nil then
         return false
@@ -40,14 +39,10 @@ function FarmShopPhone:openStoreInterface(store)
             if trigger ~= nil and (trigger == store.triggerObject
                     or trigger.shopPlayerSpawn == store.triggerNode
                     or trigger.rootNode == store.triggerNode) then
-                -- Штатный ShopMenu напрямую, без ванильной телепортации игрока к точке
-                -- (подтверждено игровым тестом: каталог наполняется, позиция не меняется).
                 if g_gui == nil or ShopMenu == nil then
                     print("[FarmShopPhone][UI] ShopMenu недоступен.")
                     return false
                 end
-                -- Одноразовое разрешение на наш собственный вызов ShopMenu:
-                -- блокировщик разрешает только его и сразу сбрасывает флаг.
                 if FarmShopPhoneInputBlocker ~= nil then
                     FarmShopPhoneInputBlocker:allowNextShopMenu()
                 end
@@ -85,35 +80,6 @@ function FarmShopPhone:openStoreInterface(store)
     end
 
     return false
-end
-
---- Собирает явный ShopContext для сервисного фасада.
---- Ничего не ищет «где-то в мире»: все данные фиксируются на момент вызова.
-function FarmShopPhone:buildShopRequest(store)
-    local pos = self:getPlayerPosition() or {}
-    local playerFarmId = g_localPlayer ~= nil and g_localPlayer.farmId or nil
-    return {
-        shop = {
-            id = store ~= nil and store.name or nil,
-            name = store ~= nil and store.name or nil,
-            kind = store ~= nil and store.kind or nil,
-            openMode = store ~= nil and store.openMode or nil,
-            ref = store ~= nil and (store.placeable or store.triggerObject) or nil
-        },
-        fulfillment = self.fulfillment,
-        player = {
-            x = pos[1] or 0,
-            y = pos[2] or 0,
-            z = pos[3] or 0
-        },
-        farmId = self.activeFarmId or playerFarmId or 0,
-        fees = {
-            rate = self.deliveryRate or 0.025,
-            min = self.deliveryMinCharge or 100,
-            max = self.deliveryMaxCharge or 5000
-        },
-        orderToken = self.orderToken or FarmShopPhone.orderToken or 0
-    }
 end
 
 function FarmShopPhone:openShop()
@@ -176,96 +142,10 @@ function FarmShopPhone:openShop()
     end
 
     self.orderStore = store
-    local request = self:buildShopRequest(store)
 
-    -- Модуль 1: подготовить доставку (если выбран delivery).
-    -- Если доставка недоступна, переключаемся на pickup без блокировки магазина.
-    local deliveryPrepared = true
+    -- Подготовка точки доставки (подход storeDeliveres: без проверок, просто позиция перед игроком)
     if self.fulfillment == "delivery" then
-        deliveryPrepared = self:prepareDelivery(store)
-    end
-
-    -- Модуль 2: применить план размещения через фасад сервисов.
-    -- Фасад вычисляет plan.points (кольца вокруг игрока) и вызывает adapters.apply
-    -- → FarmShopPhonePlacement.apply, который подменяет списки спавна на точки у игрока.
-    local facadeResult = nil
-    local resolveFailed = false
-    if FarmShopPhoneServices ~= nil and FarmShopPhoneServices.openShop ~= nil then
-        local function terrainHeightFn(x, z)
-            if FarmShopPhone.deliveryTerrainHeight ~= nil then
-                return FarmShopPhone.deliveryTerrainHeight(x, z)
-            end
-            return nil
-        end
-        request.terrainHeightFn = terrainHeightFn
-
-        local fsm = self.orderFSM
-        if fsm == nil and FarmShopPhoneServices.newOrderFSM ~= nil then
-            fsm = FarmShopPhoneServices.newOrderFSM()
-        end
-        self.orderFSM = fsm
-        local fsmState = fsm:state()
-        if fsmState == "settled" or fsmState == "failed" then
-            fsm:reset()
-        end
-
-        facadeResult = FarmShopPhoneServices.openShop(request, {
-            fsm = fsm,
-            resolveStore = function(ctx)
-                if ctx.fulfillment == "delivery" then
-                    if not deliveryPrepared then
-                        resolveFailed = true
-                        return { ok = false }
-                    end
-                    self:beginSpawnOverride()
-                end
-                return { ok = true, store = store }
-            end,
-            apply = function(plan)
-                -- Подход storeDeliveries: одна точка deliveryTarget, модифицируем spawnPlaces[1] in-place.
-                -- plan не используется для спавна — игра сама размещает паллеты в указанной области.
-                if self.fulfillment ~= "delivery" or self.deliveryTarget == nil then
-                    error("Нет точки доставки для размещения")
-                end
-                if FarmShopPhonePlacement == nil then
-                    error("Модуль размещения недоступен")
-                end
-                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget)
-                if not ok or result ~= true then
-                    error(tostring(failReason or result))
-                end
-                return FarmShopPhoneServices.Spawner.track(
-                    "fsp_placement_" .. tostring(self.orderToken),
-                    function() FarmShopPhonePlacement.restore() end,
-                    self.deliveryTarget)
-            end
-        })
-    else
-        facadeResult = { ok = true, mode = self.fulfillment }
-    end
-
-    -- Модуль 3: обработать результат фасада.
-    if not facadeResult.ok then
-        -- Для самовывоза ошибка фасада не блокирует открытие магазина.
-        if self.fulfillment == "pickup" then
-            print("[FarmShopPhone][Shop] Facade returned failure for pickup, proceeding anyway: " .. tostring(facadeResult.reason or "unknown"))
-        elseif resolveFailed then
-            print("[FarmShopPhone][Delivery] Delivery placement unavailable, falling back to pickup: " .. tostring(facadeResult.reason or "unknown"))
-            self.fulfillment = "pickup"
-            self.deliveryTarget = nil
-            if g_currentMission ~= nil and g_currentMission.hud ~= nil then
-                g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
-                    FarmShopPhone:getText("FSP_DELIVERY_UNSAFE"), nil,
-                    GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
-            end
-        elseif self.fulfillment == "delivery" then
-            print("[FarmShopPhone][Delivery] Placement unavailable: " .. tostring(facadeResult.reason))
-            if facadeResult.token ~= nil then
-                FarmShopPhoneServices.Spawner.release(facadeResult.token)
-            end
-            if FarmShopPhonePlacement ~= nil then
-                FarmShopPhonePlacement.restore()
-            end
+        if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
             self.fulfillment = "pickup"
             self.deliveryTarget = nil
             if g_currentMission ~= nil and g_currentMission.hud ~= nil then
@@ -274,24 +154,14 @@ function FarmShopPhone:openShop()
                     GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
             end
         else
-            self:setOrderState(FarmShopPhone.ORDER_STATE.CANCELLED)
-            return false
+            -- Подменяем spawnPlaces[1] in-place (подход storeDeliveries)
+            if FarmShopPhonePlacement ~= nil then
+                local ok, reason = FarmShopPhonePlacement.apply(store, self.deliveryTarget)
+                if not ok then
+                    print("[FarmShopPhone][Placement] Apply failed: " .. tostring(reason))
+                end
+            end
         end
-    elseif self.fulfillment == "pickup" then
-        self:restoreSpawnPlaces()
-    end
-
-    -- Модуль 4: доставить якорь и открыть интерфейс магазина.
-    if facadeResult.ok and self.fulfillment == "delivery" then
-        local pos = self:getPlayerPosition()
-        self.deliveryAnchor = pos ~= nil and { pos[1], pos[2], pos[3] } or nil
-        self.deliveryTrackTimer = 0
-        self:refreshDeliveryPlacement()
-    end
-
-    self.debugPlayerBefore = nil
-    if g_localPlayer ~= nil and g_localPlayer.rootNode ~= nil then
-        self.debugPlayerBefore = {getWorldTranslation(g_localPlayer.rootNode)}
     end
 
     self:closePhone()
@@ -340,13 +210,11 @@ function FarmShopPhone:openShop()
     return true
 end
 
---- Подготовка точки доставки. Возвращает true если доставка возможна,
---- false если нужно перейти на самовывоз (доставка не блокирует магазин).
+--- Подготовка точки доставки (подход storeDeliveres: без проверок).
 function FarmShopPhone:prepareDelivery(store)
     if self.fulfillment ~= "delivery" then
         return true
     end
-
     if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
         print("[FarmShopPhone][Delivery] Delivery placement unavailable, falling back to pickup")
         self.fulfillment = "pickup"
@@ -358,11 +226,12 @@ function FarmShopPhone:prepareDelivery(store)
         end
         return false
     end
-    self:beginSpawnOverride()
+    -- Подменяем spawnPlaces[1] in-place (подход storeDeliveries)
+    if FarmShopPhonePlacement ~= nil then
+        local ok, reason = FarmShopPhonePlacement.apply(store, self.deliveryTarget)
+        if not ok then
+            print("[FarmShopPhone][Placement] Apply failed: " .. tostring(reason))
+        end
+    end
     return true
 end
-
-
-
-
-

@@ -1,4 +1,4 @@
-﻿-- FarmShopPhoneStores.lua — модуль FS25 Farm Shop Phone.
+-- FarmShopPhoneStores.lua - модуль FS25 Farm Shop Phone.
 -- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
 
 local function getText(name)
@@ -7,7 +7,7 @@ end
 
 --- Определяет, можно ли открыть оригинальный интерфейс торговой точки.
 -- Возвращает режим открытия ("vehicle", "pallet", "trigger")
--- или nil. Наличие одной лишь специализации недостаточно — проверяем реальный
+-- или nil. Наличие одной лишь специализации недостаточно - проверяем реальный
 -- интерфейс (activatable/sellingPoint/openShop), поэтому точка не попадает в список,
 -- если её нельзя открыть.
 local function getStoreOpenMode(placeable)
@@ -28,7 +28,7 @@ local function getStoreOpenMode(placeable)
         return "pallet"
     end
 
-    -- Важно: spec_buyingStation/getBuyingStation — это станции ПРОДАЖИ/приёмки
+    -- Важно: spec_buyingStation/getBuyingStation - это станции ПРОДАЖИ/приёмки
     -- (BuyingStation наследует LoadingStation), а не магазины покупки. Опускаем их,
     -- чтобы цистерны, мельницы и приёмные пункты не попадали в список.
     -- Пользовательские торговые объекты с реальным интерфейсом покупки должны быть
@@ -63,7 +63,7 @@ end
 
 --- Устойчивый идентификатор торговой точки.
 -- Приоритет: ссылка на placeable -> ссылка на хотспот -> узел триггера -> координаты.
--- Не используется только название или только координаты (ТЗ §1).
+-- Не используется только название или только координаты (ТЗ s1).
 local function storeKey(store)
     if store.placeable ~= nil then
         return "p:" .. tostring(store.placeable)
@@ -143,13 +143,13 @@ end
 
 --- Сканирует карту и собирает список торговых точек.
 -- Источники (в порядке приоритета):
---   1. placeableSystem.placeables — реальные объекты карты с торгующими специализациями;
---   2. mapHotspots типа SHOP      — уточнение названия/координат, без дублей;
---   3. ShopTrigger               — стандартные торговые точки-триггеры;
---   4. storeSpawnPlaces          — резерв, только если не найдено ничего другого.
+--   1. placeableSystem.placeables - реальные объекты карты с торгующими специализациями;
+--   2. mapHotspots типа SHOP      - уточнение названия/координат, без дублей;
+--   3. ShopTrigger               - стандартные торговые точки-триггеры;
+--   4. storeSpawnPlaces          - резерв, только если не найдено ничего другого.
 -- Список пересобирается при каждом вызове, поэтому подстраивается под любую карту
 -- без жёстко заданных имён и координат. Точки приёма сыпучих товаров, животные
--- и собственные мастерские отфильтровываются по специализациям (ТЗ §1).
+-- и собственные мастерские отфильтровываются по специализациям (ТЗ s1).
 function FarmShopPhone:discoverStores()
     self.stores = {}
 
@@ -161,7 +161,7 @@ function FarmShopPhone:discoverStores()
 
     local seenKeys, seenNames = {}, {}
 
-    -- Названия маркеров карты — для точек-триггеров, у которых нет собственного имени.
+    -- Названия маркеров карты - для точек-триггеров, у которых нет собственного имени.
     local hotspotNames = {}
     if mission.mapHotspots ~= nil then
         for _, hotspot in ipairs(mission.mapHotspots) do
@@ -176,7 +176,7 @@ function FarmShopPhone:discoverStores()
         end
     end
 
-    -- Имена и позиции известных объектов карты — пригодятся для именования триггеров.
+    -- Имена и позиции известных объектов карты - пригодятся для именования триггеров.
     local placeableNames = {}
 
     local function nearestNamedPlaceable(x, z, maxDist)
@@ -249,7 +249,7 @@ function FarmShopPhone:discoverStores()
     end
 
     -- Источник 2: маркеры карты (mapHotspots). Сам по себе маркер не доказывает
-    -- возможности покупки — проверяем интерфейс связанного объекта.
+    -- возможности покупки - проверяем интерфейс связанного объекта.
     if PlaceableHotspot ~= nil and PlaceableHotspot.TYPE ~= nil and PlaceableHotspot.TYPE.SHOP ~= nil and
             mission.mapHotspots ~= nil then
         for _, hotspot in ipairs(mission.mapHotspots) do
@@ -325,7 +325,7 @@ end
 
 
 
---- Проверяет актуальность списка магазинов и удаляет недоступные (ТЗ §1).
+--- Проверяет актуальность списка магазинов и удаляет недоступные (ТЗ s1).
 -- Точка исключается, если объект удалён, выгружен со сцены или потерял ссылку.
 function FarmShopPhone:verifyStoreAvailability()
     if not self.phoneOpen then

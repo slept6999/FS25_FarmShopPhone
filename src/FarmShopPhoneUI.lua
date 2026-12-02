@@ -1,4 +1,4 @@
-﻿-- FarmShopPhoneUI.lua — модуль интерфейса FS25 Farm Shop Phone.
+-- FarmShopPhoneUI.lua - модуль интерфейса FS25 Farm Shop Phone.
 -- Использует общий объект FarmShopPhone.
 
 --- Загружает текстуры интерфейса из папки мода (палитра UI Kit).
@@ -133,7 +133,7 @@ local PACKAGE_KEYS = {
 }
 local function packageLabel(value)
     if value == nil or value == "" then
-        return "—"
+        return "-"
     end
     local key = PACKAGE_KEYS[tostring(value)]
     if key ~= nil then
@@ -142,7 +142,7 @@ local function packageLabel(value)
     return tostring(value)
 end
 
---- Форматирует деньги для таблицы истории: «54 608,00 €» (без двойного символа валюты).
+--- Форматирует деньги для таблицы истории: "54 608,00 €" (без двойного символа валюты).
 local function formatHistoryMoney(value)
     local v = tonumber(value) or 0
     local sign = v < 0 and "-" or ""
@@ -185,7 +185,7 @@ function FarmShopPhone:showDeliverySuccess(key)
     end
 end
 
---- Показывает итоговое уведомление заказа (ТЗ §2, экран 5).
+--- Показывает итоговое уведомление заказа (ТЗ s2, экран 5).
 function FarmShopPhone:notifyOrderResult(kind, warningKey)
     if g_currentMission == nil or g_currentMission.hud == nil then
         return
@@ -231,14 +231,14 @@ function FarmShopPhone:drawPhone()
     local ctl = layout.controls
     local isHistory = layout.isHistory
 
-    -- Рамка левого экрана — штатная текстура планшета.
+    -- Рамка левого экрана - штатная текстура планшета.
     if textured then
         self:drawTexture("tablet_frame_blue", main.frameX, main.frameY, main.frameW, main.frameH)
     else
         drawFilledRect(main.frameX, main.frameY, main.frameW, main.frameH, 0.10, 0.13, 0.16, 1)
     end
 
-    -- Правый экран — НЕ vtoroy планшет: отдельный независимый контейнер с собственной рамкой.
+    -- Правый экран - НЕ vtoroy планшет: отдельный независимый контейнер с собственной рамкой.
     if isHistory and hist ~= nil then
         if textured then
             self:drawTexture("phone_screen_background", hist.frameX, hist.frameY, hist.frameW, hist.frameH)
@@ -404,7 +404,7 @@ function FarmShopPhone:drawPhone()
     setTextVerticalAlignment(RenderText.VERTICAL_ALIGN_BASELINE)
     setTextColor(1, 1, 1, 1)
 
-    -- Комиссия — строго под переключателем.
+    -- Комиссия - строго под переключателем.
     self:drawCenteredText(FarmShopPhone:getText("FSP_UI_FEE"),
         main.innerX, ctl.feeY, main.innerW, 0.02, 0.01, 0.94, 0.73, 0.29, 1)
 
@@ -433,7 +433,7 @@ function FarmShopPhone:drawPhone()
         drawFilledRect(buttonX, buttonY, buttonW, buttonH, 1, 1, 1, 0.10)
     end
 
-    -- Иконка истории — под кнопкой вызова.
+    -- Иконка истории - под кнопкой вызова.
     local histIconX, histIconY, histIconSize = ctl.histIconX, ctl.histIconY, ctl.histIconSize
     local histHovered = self.hoverId == "history_icon"
     local histPressed = self.pressedId == "history_icon"
@@ -450,7 +450,7 @@ function FarmShopPhone:drawPhone()
         end
     end
 
-    -- Подсказки — в самом низу левого футера (кнопки там больше нет, наложений нет).
+    -- Подсказки - в самом низу левого футера (кнопки там больше нет, наложений нет).
     self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HINT_1"),
         main.innerX, ctl.hint1Y, main.innerW, 0.022, 0.011, 0.62, 0.62, 0.62, 1)
     self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HINT_2"),
@@ -494,7 +494,7 @@ function FarmShopPhone:drawPhone()
             self:drawCenteredText(FarmShopPhone:getText("FSP_UI_HISTORY_EMPTY"),
                 hh.colX, emptyY, hh.colW, 0.03, 0.016, 0.62, 0.62, 0.62, 1)
         else
-            -- Одна строка в виде «воздуха»: исключаем её из числа видимых.
+            -- Одна строка в виде "воздуха": исключаем её из числа видимых.
             local maxVisible = math.max(1, math.floor((hl.topY - hl.bottomY) / hl.rowH) - 1)
             FarmShopPhone:clampHistoryScroll(maxVisible, #rows)
             local offset = FarmShopPhone.historyScrollOffset or 0
@@ -515,7 +515,7 @@ function FarmShopPhone:drawPhone()
                         self:drawCenteredText(row.label, hist.innerX + 0.005, entryY,
                             hist.innerW - 0.01, rowH - 0.002, 0.012,
                             0.85, 0.95, 0.45, 1)
-                        -- Сумма месяца строго по правому краю — синхронно с колонкой «Итого».
+                        -- Сумма месяца строго по правому краю - синхронно с колонкой "Итого".
                         self:drawRightAlignedText(formatHistoryMoney(row.total),
                             hh.colX, entryY, hh.colW, rowH - 0.002, 0.012,
                             0.85, 0.95, 0.45, 1)
@@ -629,7 +629,7 @@ function FarmShopPhone:drawPhone()
         end
 
         
-        -- 3. НИЖНЯЯ ПЛАШКА: подсказки слева, «Закрыть» по центру, очистка справа.
+        -- 3. НИЖНЯЯ ПЛАШКА: подсказки слева, "Закрыть" по центру, очистка справа.
         setTextColor(0.62, 0.62, 0.62, 1)
         renderText(hist.innerX + 0.02, hf.hint1Y, 0.011,
             FarmShopPhone:getText("FSP_UI_HINT_HISTORY_1"))
@@ -637,7 +637,7 @@ function FarmShopPhone:drawPhone()
             FarmShopPhone:getText("FSP_UI_HINT_HISTORY_2"))
         setTextColor(1, 1, 1, 1)
 
-        -- Единая палитра для обеих кнопок. Резервные значения — на случай,
+        -- Единая палитра для обеих кнопок. Резервные значения - на случай,
         -- если константы мода не загрузились.
         local red = FarmShopPhone.HISTORY_BUTTON_RED or { 0.86, 0.16, 0.13, 1 }
         local redHover = FarmShopPhone.HISTORY_BUTTON_RED_HOVER or { 0.98, 0.22, 0.18, 1 }

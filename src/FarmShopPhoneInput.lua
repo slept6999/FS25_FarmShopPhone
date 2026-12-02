@@ -1,4 +1,4 @@
-﻿-- FarmShopPhoneInput.lua — модуль FS25 Farm Shop Phone.
+-- FarmShopPhoneInput.lua - модуль FS25 Farm Shop Phone.
 -- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
 
 local function getText(name)
@@ -61,7 +61,7 @@ function FarmShopPhone:handleKey(keyCode, callback)
 end
 
 -------------------------------------------------------------------------------
--- Реестр интерактивных элементов и навигация (ТЗ §3, §4)
+-- Реестр интерактивных элементов и навигация (ТЗ s3, s4)
 -------------------------------------------------------------------------------
 
 --- Возвращает упорядоченный список интерактивных элементов текущего экрана.
@@ -163,7 +163,7 @@ function FarmShopPhone:getInteractiveElements()
     if layout.isHistory and hist ~= nil then
         local hf = layout.histFooter
 
-        -- Красная кнопка «Закрыть»: скрываем правое окно и возвращаем телефон в центр.
+        -- Красная кнопка "Закрыть": скрываем правое окно и возвращаем телефон в центр.
         table.insert(elements, {
             id = "history_close",
             rect = {hf.closeX, hf.closeY, hf.closeW, hf.closeH},
@@ -183,12 +183,12 @@ function FarmShopPhone:getInteractiveElements()
             action = function(self) end
         })
 
-        -- Строки истории и плашки месяцев — те же координаты, что в UI.
+        -- Строки истории и плашки месяцев - те же координаты, что в UI.
         local hasHist = (self.purchaseHistory and #self.purchaseHistory > 0)
         if hasHist and layout.histList ~= nil then
             local hl = layout.histList
             local rows = FarmShopPhone:buildHistoryRows()
-            -- Одна строка в виде «воздуха»: исключаем её из числа видимых.
+            -- Одна строка в виде "воздуха": исключаем её из числа видимых.
             local maxVisible = math.max(1, math.floor((hl.topY - hl.bottomY) / hl.rowH) - 1)
             FarmShopPhone:clampHistoryScroll(maxVisible, #rows)
             local offset = FarmShopPhone.historyScrollOffset or 0
@@ -217,7 +217,7 @@ function FarmShopPhone:getInteractiveElements()
                             rect = rect,
                             enabled = true,
                             action = function(self)
-                                -- Наведение для подсветки — пустое действие.
+                                -- Наведение для подсветки - пустое действие.
                             end
                         })
                     end
@@ -301,7 +301,7 @@ function FarmShopPhone:updatePhoneInput(dt)
     end
 
     -- Если открыт каталог магазина (ShopMenu), не обрабатываем ввод телефона:
-    -- клавиши оригинального интерфейса не перехватываются (ТЗ §4).
+    -- клавиши оригинального интерфейса не перехватываются (ТЗ s4).
     if self.orderActive and g_gui:getIsGuiVisible() then
         return
     end
@@ -325,7 +325,7 @@ function FarmShopPhone:updatePhoneInput(dt)
         phone:closePhone()
     end)
 
-    -- BACKSPACE: вернуться назад — в одноэкранной схеме закрывает телефон.
+    -- BACKSPACE: вернуться назад - в одноэкранной схеме закрывает телефон.
     self:handleKey(Input.KEY_backspace, function(phone)
         phone:closePhone()
     end)
@@ -368,7 +368,7 @@ function FarmShopPhone:updatePhoneInput(dt)
             self.historyHoldMs = 0
             self.historyHoldDone = false
         else
-            -- Кнопка отпущена раньше времени или курсор ушёл — сбрасываем удержание.
+            -- Кнопка отпущена раньше времени или курсор ушёл - сбрасываем удержание.
             self.historyHoldMs = 0
         end
     end
@@ -410,7 +410,7 @@ function FarmShopPhone:updatePhoneInput(dt)
         local hl = layout.histList
         local rows = self:buildHistoryRows()
         if hl ~= nil and #rows > 0 then
-            -- Одна строка в виде «воздуха»: исключаем её из числа видимых.
+            -- Одна строка в виде "воздуха": исключаем её из числа видимых.
             local maxVisible = math.max(1, math.floor((hl.topY - hl.bottomY) / hl.rowH) - 1)
             if wheelUp and not upWas then
                 self.historyScrollOffset = math.max(0, (self.historyScrollOffset or 0) - 1)
@@ -449,7 +449,7 @@ function FarmShopPhone:updatePhoneInput(dt)
             local layout = phone:getUILayout()
             local hl = layout.histList
             if hl ~= nil then
-                -- Одна строка в виде «воздуха»: исключаем её из числа видимых.
+                -- Одна строка в виде "воздуха": исключаем её из числа видимых.
             local maxVisible = math.max(1, math.floor((hl.topY - hl.bottomY) / hl.rowH) - 1)
                 phone:clampHistoryScroll(maxVisible, #rows)
             end
@@ -490,7 +490,7 @@ function FarmShopPhone:updatePhoneInput(dt)
         phone:afterElementAction("delivery")
     end)
 
-    -- TAB: в истории — возврат к магазинам, иначе — навигация по фокусу
+    -- TAB: в истории - возврат к магазинам, иначе - навигация по фокусу
     self:handleKey(Input.KEY_tab, function(phone)
         if phone.activeTab == "history" then
             phone.activeTab = "shops"

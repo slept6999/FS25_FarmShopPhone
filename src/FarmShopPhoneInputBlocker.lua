@@ -1,6 +1,6 @@
-﻿-- FarmShopPhoneInputBlocker.lua — FS25 Farm Shop Phone.
+-- FarmShopPhoneInputBlocker.lua - FS25 Farm Shop Phone.
 -- Точечная блокировка стандартного удалённого открытия общего ShopMenu.
--- Точка контроля: g_gui.changeScreen(nil, ShopMenu) — подтверждена в игре 28.11.2026.
+-- Точка контроля: g_gui.changeScreen(nil, ShopMenu) - подтверждена в игре 28.11.2026.
 -- Разрешены только: физический ShopTrigger (по фактe onEnter/onLeave) и явный
 -- одноразовый обход от телефона мода. Никаких InputBinding/ACTIVATE_OBJECT/actionEvents.
 
@@ -52,7 +52,7 @@ function FarmShopPhoneInputBlocker:clearShopMenuPermission()
 end
 
 --- Игрок физически находится хотя бы в одном ShopTrigger.
--- Основание — факт onEnter/onLeave для g_localPlayer.rootNode, не расстояние
+-- Основание - факт onEnter/onLeave для g_localPlayer.rootNode, не расстояние
 -- и не getIsActivatable().
 function FarmShopPhoneInputBlocker:isInsideShopTrigger()
     for trigger, inside in pairs(self.insideTriggers or {}) do

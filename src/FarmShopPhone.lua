@@ -1,5 +1,5 @@
-﻿-------------------------------------------------------------------------------
--- FarmShopPhone — фермерский телефон для FS25 (Farm Shop Phone for FS25)
+-------------------------------------------------------------------------------
+-- FarmShopPhone - фермерский телефон для FS25 (Farm Shop Phone for FS25)
 --
 -- Version: 0.2.6.9
 --
@@ -8,15 +8,15 @@
 -- доставку и получать покупку в выбранном месте.
 --
 -- Архитектура:
---   1. discoverStores()   — многоступенчатое обнаружение торговых точек:
+--   1. discoverStores()   - многоступенчатое обнаружение торговых точек:
 --      placeableSystem.placeables, mapHotspots типа SHOP и ShopTrigger.
 --      Дедупликация по ссылке на объект, а не по названию/координатам. Точки
 --      приёма сыпучих товаров, животные и собственные мастерские
 --      отфильтровываются по специализациям.
---   2. drawPhone()        — отрисовывает оверлей со списком поставщиков, способом
+--   2. drawPhone()        - отрисовывает оверлей со списком поставщиков, способом
 --      получения и кнопкой вызова; состояния normal/hover/pressed/selected/
 --      disabled/focused.
---   3. openShop()         — открывает штатный интерфейс выбранной точки
+--   3. openShop()         - открывает штатный интерфейс выбранной точки
 --      (VehicleShopDialog, паллетный магазин, WorkshopScreen) либо стандартный
 --      ShopMenu для торговых точек-триггеров (ShopTrigger). Общего fallback
 --      на чужой ShopMenu нет: если точку открыть не удалось, заказ отменяется.
@@ -24,7 +24,7 @@
 --      событиям; факт покупки фиксируется реальным созданием объекта
 --      (VehicleLoadingData/PlaceableLoadingData), а не закрытием каталога.
 --      Финансовые события используются только для расчёта платы за доставку.
---   5. Доставка            — по образцу Store Deliveries: места спавна временно
+--   5. Доставка            - по образцу Store Deliveries: места спавна временно
 --      переносятся в безопасную точку рядом с игроком (централизованный
 --      beginSpawnOverride/apply/restore). Заказ завершается успехом только после
 --      завершения ВСЕХ его загрузок; плата 2.5% списывается при успешном
@@ -38,7 +38,7 @@
 FarmShopPhone = {}
 
 
--- Машина состояний заказа (ТЗ §5). Переходы только по подтверждённым событиям.
+-- Машина состояний заказа (ТЗ s5). Переходы только по подтверждённым событиям.
 FarmShopPhone.ORDER_STATE = {
     IDLE                = "IDLE",
     SHOP_SELECTED       = "SHOP_SELECTED",
@@ -70,7 +70,7 @@ FarmShopPhone.HISTORY_BUTTON_RED_PRESSED = { 0.98, 0.22, 0.18, 1 }
 FarmShopPhone.SETTLE_TIMEOUT_MS = 4000     -- окно ожидания реального создания объекта после закрытия каталога
 FarmShopPhone.RESTORE_DEBOUNCE_MS = 2000   -- пауза после последнего созданного объекта перед возвратом мест спавна
 
--- Признаки покупки и доставки (единый источник истины — только здесь).
+-- Признаки покупки и доставки (единый источник истины - только здесь).
 FarmShopPhone.purchaseConfirmed = false
 FarmShopPhone.pendingDelivery = false
 FarmShopPhone.deliveryTotalCharges = 0
@@ -81,7 +81,7 @@ FarmShopPhone.deliveryMaxCharge = 5000
 FarmShopPhone.financeHookInstalled = false
 FarmShopPhone.purchaseHooksInstalled = false
 
--- Константы для проверки безопасности доставки (все пороги — в одном месте).
+-- Константы для проверки безопасности доставки (все пороги - в одном месте).
 FarmShopPhone.DELIVERY_SAFETY = {
     debug = false,
     defaultSize = { width = 2.5, length = 3.0, height = 2.0 },
@@ -154,7 +154,7 @@ FarmShopPhone.UI = {
 --- Единая сетка таблицы истории покупок.
 -- Шапка и строки данных используют ТОЛЬКО этот массив: координаты и ширины
 -- не могут разойтись при изменении пропорций колонок.
--- start/span — доли от histHeader.colW; pad — внутренний отступ ячейки.
+-- start/span - доли от histHeader.colW; pad - внутренний отступ ячейки.
 FarmShopPhone.HISTORY_COLUMNS = {
     { key = "FSP_UI_HISTORY_STORE",       start = 0.00, span = 0.18, align = "left",   pad = 0.004, headerSize = 0.0120 },
     { key = "FSP_UI_HISTORY_FULFILLMENT", start = 0.18, span = 0.10, align = "left",   pad = 0.002, headerSize = 0.0090 },
@@ -248,7 +248,7 @@ function FarmShopPhone:getUILayout()
         hint3Y = left.footerY + 0.014
     }
 
-    -- Правый экран: отдельная структура — заголовок сверху, список посередине, футер снизу.
+    -- Правый экран: отдельная структура - заголовок сверху, список посередине, футер снизу.
     local histHeader = nil
     local histList = nil
     local histFooter = nil
@@ -374,8 +374,8 @@ FarmShopPhone.keyStates = {}
 FarmShopPhone.storeAvailabilityTimer = 0
 FarmShopPhone.historyRevision = 0
 
--- Состояния интерактивных элементов (ТЗ §3, §4).
-FarmShopPhone.focusIndex = 0     -- индекс элемента в фокусе (0 — фокуса нет)
+-- Состояния интерактивных элементов (ТЗ s3, s4).
+FarmShopPhone.focusIndex = 0     -- индекс элемента в фокусе (0 - фокуса нет)
 FarmShopPhone.hoverId = nil      -- элемент под курсором
 FarmShopPhone.pressedId = nil    -- элемент, который сейчас нажат мышью
 
@@ -496,7 +496,7 @@ function FarmShopPhone:openPhone()
     end
 
     -- Нельзя открывать телефон поверх активного каталога магазина: это отменило бы
-    -- подмену мест спавна и нарушило бы заказ (ТЗ §4, §6).
+    -- подмену мест спавна и нарушило бы заказ (ТЗ s4, s6).
     if self.orderActive and g_gui:getIsGuiVisible() then
         print("[FarmShopPhone][UI] Phone cannot be reopened while the shop catalog is open.")
         return
@@ -527,7 +527,7 @@ function FarmShopPhone:openPhone()
     self.selectedStore = math.min(math.max(self.selectedStore, 1), math.max(#self.stores, 1))
     self.phoneOpen = true
 
-    -- Фокус по умолчанию — на первой строке списка (без перескакивания к кнопке вызова).
+    -- Фокус по умолчанию - на первой строке списка (без перескакивания к кнопке вызова).
     self.focusIndex = 0
     if #self.stores > 0 then
         if not self:focusById("store_" .. self.selectedStore) then
@@ -545,7 +545,7 @@ function FarmShopPhone:openPhone()
 end
 
 --- Закрывает телефон (оверлей). Не трогает активный заказ: подмена мест спавна
--- снимается только при отмене/завершении заказа или выгрузке миссии (ТЗ §6).
+-- снимается только при отмене/завершении заказа или выгрузке миссии (ТЗ s6).
 function FarmShopPhone:closePhone()
     self.phoneOpen = false
     -- Разблокируем движение при закрытии телефона
@@ -564,7 +564,7 @@ function FarmShopPhone:abortOrder(reason)
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.CANCELLED
 end
 --- Открывает snapshot покупки на финансовое событие.
--- Если предыдущий snapshot ещё ждёт свои объекты — дописываем цену туда,
+-- Если предыдущий snapshot ещё ждёт свои объекты - дописываем цену туда,
 -- чтобы одна транзакция с несколькими списаниями дала одну запись.
 function FarmShopPhone:openPurchaseSnapshot(price)
     self.purchaseSnapshots = self.purchaseSnapshots or {}
@@ -625,7 +625,7 @@ end
 --- Распределяет комиссию доставки пропорционально сумме покупок.
 -- Плата за звонок относится к звонку и пишется только в первую запись.
 function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
-    -- Доставка и звонок — две платы за весь сеанс звонка, а не за каждую строку.
+    -- Доставка и звонок - две платы за весь сеанс звонка, а не за каждую строку.
     -- Первая строка несёт полную сумму, остальные помечаются как продолжение.
     for i, snap in ipairs(snapshots or {}) do
         snap.deliveryFee = (i == 1) and (deliveryAmt or 0) or 0
@@ -635,8 +635,8 @@ function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
     end
 end
 
---- Нормализует сырые загрузки заказа в PurchaseEntry — единственный контракт истории.
--- Вход: rawLoads — снимки загрузок purchaseSnapshots; financeData — суммы комиссий.
+--- Нормализует сырые загрузки заказа в PurchaseEntry - единственный контракт истории.
+-- Вход: rawLoads - снимки загрузок purchaseSnapshots; financeData - суммы комиссий.
 -- Выход: массив PurchaseEntry (агрегировано по itemName); UI читает только purchaseHistory.
 function FarmShopPhone:normalizePurchase(rawLoads, financeData)
     -- 1. Сначала агрегируем все снимки по itemName
@@ -690,7 +690,7 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
         table.insert(entries, agg)
     end
 
-    -- 3. Минимальный тариф — один раз на сессию
+    -- 3. Минимальный тариф - один раз на сессию
     local sessionTotal = 0
     for _, entry in ipairs(entries) do
         sessionTotal = sessionTotal + (entry.totalPrice or 0)
@@ -755,7 +755,7 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
         callAmt = self.callFeeAmount or 0
     end
     local total = purchaseAmt + deliveryAmt + callAmt
-    -- Группируем одинаковые товары: вместо «Корм, Корм, Корм» пишем
+    -- Группируем одинаковые товары: вместо "Корм, Корм, Корм" пишем
     -- название один раз и отдельно считаем количество и упаковку.
     local groups, order = {}, {}
     for _, item in ipairs(items) do
@@ -831,7 +831,7 @@ function FarmShopPhone:getCurrentGameTime()
 end
 
 --- Устанавливает хук сохранения игры: история пишется на диск ТОЛЬКО при Save Game.
--- FSBaseMission.saveSavegame — проверенный в FS25 паттерн (так сохраняет StoreDeliveries).
+-- FSBaseMission.saveSavegame - проверенный в FS25 паттерн (так сохраняет StoreDeliveries).
 -- FSCareerMissionInfo.saveToXMLFile не подходит: при выходе с сохранением он не вызывается.
 function FarmShopPhone:installSaveHook()
     if self.saveHookInstalled then
@@ -899,7 +899,7 @@ function FarmShopPhone:buildHistoryRows()
         if not collapsed then
             for _, item in ipairs(g.entries) do
                 local itemText = (item.entry.itemNames ~= nil and item.entry.itemNames ~= "")
-                    and item.entry.itemNames or "—"
+                    and item.entry.itemNames or "-"
                 table.insert(rows, {
                     kind = "entry", key = key, index = item.index, entry = item.entry,
                     hoverId = "history_" .. tostring(item.index),
@@ -1073,7 +1073,7 @@ function FarmShopPhone:clearPurchaseHistory()
 end
 
 --- Получает путь к папке сохранения игры для хранения истории.
--- Основной источник — missionInfo.savegameDirectory; запасной вариант считает номер
+-- Основной источник - missionInfo.savegameDirectory; запасной вариант считает номер
 -- сохранения из missionInfo.savegameIndex (а не хардкод savegame1, иначе история
 -- попадала бы в чужой слот при игре в savegame2/3/4).
 function FarmShopPhone:getSavegameDirectoryPath()

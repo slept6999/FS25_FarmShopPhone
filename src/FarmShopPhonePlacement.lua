@@ -1,16 +1,12 @@
--- FarmShopPhonePlacement.lua — модуль подмены места спавна для доставки.
--- Подход storeDeliveries (100%): модифицируем поля существующей записи спавна IN PLACE.
--- Игра сама размещает паллеты/технику в пределах указанной области.
--- НЕ создаём новых таблиц, НЕ очищаем списки, НЕ перемещаем объекты вручную.
+-- FarmShopPhonePlacement.lua - подменa места спавна (подход storeDeliveries: IN PLACE, без проверок).
+-- Игра сама размещает паллеты/технику в указанной области.
 
 FarmShopPhonePlacement = {}
 
--- Хранилище оригинальных значений полей для восстановления
-local savedFields = {}  -- [spawnPlaceTable] = { startX=..., ... }
+local savedFields = {}
 local active = false
 local activeKind = nil
 
--- Поля, которые модифицируем при подмене (включая teleport, как в storeDeliveries)
 local OVERRIDABLE_FIELDS = {
     "startX", "startY", "startZ",
     "rotX", "rotY", "rotZ",
@@ -37,7 +33,6 @@ local function restoreFields(place)
     savedFields[place] = nil
 end
 
---- Восстанавливает все модифицированные точки спавна. Идемпотентно.
 function FarmShopPhonePlacement.restore()
     local count = 0
     for place, _ in pairs(savedFields) do
@@ -57,15 +52,7 @@ end
 function FarmShopPhonePlacement.isActive() return active end
 function FarmShopPhonePlacement.getKind() return activeKind end
 
---- Применяет подмену точки спавна для доставки (подход storeDeliveries).
--- Модифицирует поля существующей записи спавна IN PLACE.
--- Для vehicleBuying/vehicleSelling: модифицирует g_currentMission.storeSpawnPlaces[1]
--- Для palletBuying: модифицирует palletSpawner.spawnPlaces[1]
---- @param store table
---- @param target table -- deliveryTarget: {x,y,z, rotX,rotY,rotZ, dirX,dirY,dirZ, dirPerpX,dirPerpY,dirPerpZ[, teleportX,teleportY,teleportZ]}
---- @return boolean ok, string|nil reason
 function FarmShopPhonePlacement.apply(store, target)
-    -- Повторное применение всегда начинается с восстановления
     FarmShopPhonePlacement.restore()
 
     if target == nil then
@@ -89,7 +76,6 @@ function FarmShopPhonePlacement.apply(store, target)
         FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
         FarmShopPhone.patchedSpawners[spawner] = true
     else
-        -- vehicleBuying / vehicleSelling / иные — storeSpawnPlaces[1] (как storeDeliveries)
         local mission = g_currentMission
         if mission == nil or mission.storeSpawnPlaces == nil or #mission.storeSpawnPlaces == 0 then
             return false, "нет storeSpawnPlaces"
@@ -98,7 +84,6 @@ function FarmShopPhonePlacement.apply(store, target)
     end
 
     saveFields(place)
-    -- Модифицируем поля существующей записи IN PLACE (подход storeDeliveries)
     place.startX, place.startY, place.startZ = target[1], target[2], target[3]
     place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
     place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
@@ -112,9 +97,4 @@ function FarmShopPhonePlacement.apply(store, target)
     print(string.format("[FarmShopPhone][Placement] Delivery override: kind=%s, place=1, at X=%.1f Y=%.1f Z=%.1f",
         tostring(kind), target[1], target[2], target[3]))
     return true, nil
-end
-
---- Совместимость со старым API: принимает plan, но использует только target.
-function FarmShopPhonePlacement.applyWithPlan(store, target, _plan)
-    return FarmShopPhonePlacement.apply(store, target)
 end

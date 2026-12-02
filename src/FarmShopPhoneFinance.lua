@@ -1,4 +1,4 @@
-﻿-- FarmShopPhoneFinance.lua — расчёт и проведение платежей.
+-- FarmShopPhoneFinance.lua - расчёт и проведение платежей.
 -- Модуль использует общий объект FarmShopPhone, не создаёт своё состояние.
 -- Загружается после src/FarmShopPhone.lua (там определены константы и состояние).
 
@@ -47,7 +47,7 @@ function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconf
     end
 
     if balanceBefore == nil then
-        -- Проверить нечем (нет farmManager/getBalance) — считаем успехом.
+        -- Проверить нечем (нет farmManager/getBalance) - считаем успехом.
         return true, nil
     end
 
@@ -58,7 +58,7 @@ function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconf
         if math.abs(delta - expected) <= 0.01 then
             return true, nil
         end
-        print(string.format("[FarmShopPhone][Delivery] Баланс изменился на %.2f, ожидалось списание %.2f — проверяем позже.",
+        print(string.format("[FarmShopPhone][Delivery] Баланс изменился на %.2f, ожидалось списание %.2f - проверяем позже.",
             delta, expected))
     end
 
@@ -70,7 +70,7 @@ function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconf
         kind = kind,
         onUnconfirmed = onUnconfirmed
     }
-    print(string.format("[FarmShopPhone][Delivery] Списание %s не подтверждено сразу — отложенная проверка (3 с).",
+    print(string.format("[FarmShopPhone][Delivery] Списание %s не подтверждено сразу - отложенная проверка (3 с).",
         tostring(amount)))
     return true, "deferred"
 end
