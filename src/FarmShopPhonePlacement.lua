@@ -60,28 +60,57 @@ function FarmShopPhonePlacement.apply(store, target)
         return false, "нет точки доставки"
     end
 
-    -- Подход storeDeliveres: модифицируем только g_currentMission.storeSpawnPlaces[1]
-    -- для всех типов магазинов (техника и паллеты), без разделения по специализации.
+    local kind = store ~= nil and store.kind or nil
+    local modified = 0
+
+    -- Подход storeDeliveres: модифицируем g_currentMission.storeSpawnPlaces[1] для всех типов
     local mission = g_currentMission
-    if mission == nil or mission.storeSpawnPlaces == nil or #mission.storeSpawnPlaces == 0 then
-        return false, "нет storeSpawnPlaces"
+    if mission ~= nil and mission.storeSpawnPlaces ~= nil and #mission.storeSpawnPlaces > 0 then
+        local place = mission.storeSpawnPlaces[1]
+        saveFields(place)
+        place.startX, place.startY, place.startZ = target[1], target[2], target[3]
+        place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
+        place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
+        place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
+        if target[13] ~= nil then place.teleportX = target[13] end
+        if target[14] ~= nil then place.teleportY = target[14] end
+        if target[15] ~= nil then place.teleportZ = target[15] end
+        modified = modified + 1
     end
 
-    local place = mission.storeSpawnPlaces[1]
+    -- Для паллетных магазинов также модифицируем palletSpawner.spawnPlaces[1]
+    -- (PalletSpawner использует свой список, а не общий storeSpawnPlaces)
+    if kind == "palletBuying" then
+        local placeable = store.placeable
+        if placeable ~= nil then
+            local station = placeable.spec_palletBuyingStation
+            if station ~= nil then
+                local spawner = station.palletSpawner
+                if spawner ~= nil and spawner.spawnPlaces ~= nil and #spawner.spawnPlaces > 0 then
+                    local place = spawner.spawnPlaces[1]
+                    saveFields(place)
+                    place.startX, place.startY, place.startZ = target[1], target[2], target[3]
+                    place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
+                    place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
+                    place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
+                    if target[13] ~= nil then place.teleportX = target[13] end
+                    if target[14] ~= nil then place.teleportY = target[14] end
+                    if target[15] ~= nil then place.teleportZ = target[15] end
+                    modified = modified + 1
+                    FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
+                    FarmShopPhone.patchedSpawners[spawner] = true
+                end
+            end
+        end
+    end
 
-    saveFields(place)
-    -- Модифицируем поля существующей записи IN PLACE (подход storeDeliveres)
-    place.startX, place.startY, place.startZ = target[1], target[2], target[3]
-    place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
-    place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
-    place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
-    if target[13] ~= nil then place.teleportX = target[13] end
-    if target[14] ~= nil then place.teleportY = target[14] end
-    if target[15] ~= nil then place.teleportZ = target[15] end
+    if modified == 0 then
+        return false, "нет точек спавна для модификации"
+    end
 
     active = true
-    activeKind = store ~= nil and store.kind or nil
-    print(string.format("[FarmShopPhone][Placement] Delivery override: place=1, at X=%.1f Y=%.1f Z=%.1f",
-        target[1], target[2], target[3]))
+    activeKind = kind
+    print(string.format("[FarmShopPhone][Placement] Delivery override: places=%d, at X=%.1f Y=%.1f Z=%.1f",
+        modified, target[1], target[2], target[3]))
     return true, nil
 end
