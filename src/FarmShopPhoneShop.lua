@@ -222,13 +222,13 @@ function FarmShopPhone:openShop()
                 return { ok = true, store = store }
             end,
             apply = function(plan)
-                if self.fulfillment ~= "delivery" or self.deliveryTarget == nil then
-                    error("Нет цели доставки для размещения")
+                if self.fulfillment ~= "delivery" or plan == nil or #plan.points == 0 then
+                    error("Нет точек доставки для размещения")
                 end
                 if FarmShopPhonePlacement == nil then
                     error("Модуль размещения недоступен")
                 end
-                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, self.deliveryTarget)
+                local ok, result, failReason = pcall(FarmShopPhonePlacement.apply, store, plan)
                 if not ok or result ~= true then
                     error(tostring(failReason or result))
                 end

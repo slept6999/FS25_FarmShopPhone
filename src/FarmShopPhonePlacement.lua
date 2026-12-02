@@ -56,46 +56,66 @@ end
 function FarmShopPhonePlacement.isActive() return active end
 function FarmShopPhonePlacement.getKind() return activeKind end
 
---- Применяет подмену точки спавна для доставки (подход storeDeliveries).
--- Модифицирует поля существующих записей IN PLACE, не создавая новых таблиц.
--- Для vehicleBuying/vehicleSelling: модифицирует g_currentMission.storeSpawnPlaces[1]
--- Для palletBuying: модифицирует palletSpawner.spawnPlaces[1] и fillTypeToSpawnPlaces
+--- Применяет подмену точек спавна для доставки (подход storeDeliveries).
+-- Модифицирует поля существующих записей IN PLACE, по одной записи на каждую точку плана.
+-- Для vehicleBuying/vehicleSelling: модифицирует записи g_currentMission.storeSpawnPlaces
+-- Для palletBuying: модифицирует palletSpawner.spawnPlaces и fillTypeToSpawnPlaces[*]
+-- Если записей спавна меньше, чем точек в плане — добавляет новые записи в список.
 --- @param store table
---- @param target table -- deliveryTarget: {x,y,z, rotX,rotY,rotZ, dirX,dirY,dirZ, dirPerpX,dirPerpY,dirPerpZ}
+--- @param plan table -- план спавна: {mode="delivery", points={{x,y,z, rotX,rotY,rotZ, dirX,dirZ, dirPerpX,dirPerpZ, ...}, ...}}
 --- @return boolean ok, string|nil reason
-function FarmShopPhonePlacement.apply(store, target)
+function FarmShopPhonePlacement.apply(store, plan)
     -- Повторное применение всегда начинается с восстановления
     FarmShopPhonePlacement.restore()
 
-    if target == nil then
-        return false, "нет точки доставки"
+    local points = nil
+    if plan ~= nil and plan.points ~= nil and #plan.points > 0 then
+        -- Новый формат: план с массивом точек {mode="delivery", points={...}}
+        points = plan.points
+    elseif type(plan) == "table" and plan[1] ~= nil and type(plan[1]) == "number" then
+        -- Старый формат: target как массив из 12 чисел {x,y,z, rotX,rotY,rotZ, dirX,dirY,dirZ, dirPerpX,dirPerpY,dirPerpZ}
+        points = {{
+            x = plan[1], y = plan[2], z = plan[3],
+            rotX = plan[4], rotY = plan[5], rotZ = plan[6],
+            dirX = plan[7], dirZ = plan[9],
+            dirPerpX = plan[10], dirPerpZ = plan[12],
+        }}
+    end
+
+    if points == nil or #points == 0 then
+        return false, "нет точек в плане доставки"
     end
 
     local kind = store ~= nil and store.kind or nil
     local places = {}  -- все записи спавна, которые нужно модифицировать
 
+    local spawner = nil
+    local station = nil
+
     if kind == "palletBuying" then
         local placeable = store.placeable
         if placeable == nil then return false, "паллетная станция недоступна" end
-        local station = placeable.spec_palletBuyingStation
+        station = placeable.spec_palletBuyingStation
         if station == nil then return false, "нет специализации паллетной станции" end
-        local spawner = station.palletSpawner
+        spawner = station.palletSpawner
         if spawner == nil then return false, "у станции нет PalletSpawner" end
 
-        -- Собираем все первые записи из всех списков спавна
-        if spawner.spawnPlaces ~= nil and #spawner.spawnPlaces > 0 then
-            places[#places + 1] = spawner.spawnPlaces[1]
+        -- Собираем все существующие записи из списков спавна
+        if spawner.spawnPlaces ~= nil then
+            for _, p in ipairs(spawner.spawnPlaces) do
+                places[#places + 1] = p
+            end
         end
         for _, list in pairs(spawner.fillTypeToSpawnPlaces or {}) do
-            if list ~= nil and #list > 0 then
-                local p = list[1]
-                -- избегаем дублирования
-                local alreadyAdded = false
-                for _, existing in ipairs(places) do
-                    if existing == p then alreadyAdded = true; break end
-                end
-                if not alreadyAdded then
-                    places[#places + 1] = p
+            if list ~= nil then
+                for _, p in ipairs(list) do
+                    local alreadyAdded = false
+                    for _, existing in ipairs(places) do
+                        if existing == p then alreadyAdded = true; break end
+                    end
+                    if not alreadyAdded then
+                        places[#places + 1] = p
+                    end
                 end
             end
         end
@@ -103,10 +123,27 @@ function FarmShopPhonePlacement.apply(store, target)
         FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
         FarmShopPhone.patchedSpawners[spawner] = true
     else
-        -- vehicleBuying / vehicleSelling / иные — storeSpawnPlaces[1] (как storeDeliveries)
+        -- vehicleBuying / vehicleSelling / иные — storeSpawnPlaces (как storeDeliveries)
         local mission = g_currentMission
-        if mission ~= nil and mission.storeSpawnPlaces ~= nil and #mission.storeSpawnPlaces > 0 then
-            places[#places + 1] = mission.storeSpawnPlaces[1]
+        if mission ~= nil and mission.storeSpawnPlaces ~= nil then
+            for _, p in ipairs(mission.storeSpawnPlaces) do
+                places[#places + 1] = p
+            end
+        end
+    end
+
+    local needed = #points
+
+    -- Если записей спавна меньше, чем точек в плане — добавляем новые записи
+    while #places < needed do
+        local newPlace = {}
+        places[#places + 1] = newPlace
+        if kind == "palletBuying" and spawner ~= nil then
+            spawner.spawnPlaces = spawner.spawnPlaces or {}
+            table.insert(spawner.spawnPlaces, newPlace)
+        elseif kind ~= "palletBuying" and g_currentMission ~= nil then
+            g_currentMission.storeSpawnPlaces = g_currentMission.storeSpawnPlaces or {}
+            table.insert(g_currentMission.storeSpawnPlaces, newPlace)
         end
     end
 
@@ -115,22 +152,35 @@ function FarmShopPhonePlacement.apply(store, target)
     end
 
     -- Модифицируем поля существующих записей IN PLACE (подход storeDeliveries)
-    for _, place in ipairs(places) do
+    -- по одной записи на каждую точку плана
+    for i, point in ipairs(points) do
+        local place = places[i]
+        if place == nil then break end
         saveFields(place)
-        place.startX, place.startY, place.startZ = target[1], target[2], target[3]
-        place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
-        place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
-        place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
+        place.startX = point.x
+        place.startY = point.y
+        place.startZ = point.z
+        place.rotX = point.rotX or 0
+        place.rotY = point.rotY or 0
+        place.rotZ = point.rotZ or 0
+        place.dirX = point.dirX or 0
+        place.dirY = 0
+        place.dirZ = point.dirZ or 0
+        place.dirPerpX = point.dirPerpX or 0
+        place.dirPerpY = 0
+        place.dirPerpZ = point.dirPerpZ or 0
     end
 
     active = true
     activeKind = kind
-    print(string.format("[FarmShopPhone][Placement] Delivery override: kind=%s, places=%d, at X=%.1f Y=%.1f Z=%.1f",
-        tostring(kind), #places, target[1], target[2], target[3]))
+    print(string.format(
+        "[FarmShopPhone][Placement] Delivery override: kind=%s, places=%d, points=%d",
+        tostring(kind), #places, needed
+    ))
     return true, nil
 end
 
---- Совместимость со старым API: принимает план, но игнорирует его.
-function FarmShopPhonePlacement.applyWithPlan(store, target, plan)
-    return FarmShopPhonePlacement.apply(store, target)
+--- Совместимость со старым API: принимает план и применяет все его точки.
+function FarmShopPhonePlacement.applyWithPlan(store, plan, _ignored)
+    return FarmShopPhonePlacement.apply(store, plan)
 end
