@@ -1,5 +1,4 @@
--- FarmShopPhoneServices.lua — сервисный слой (минимум: только расчёт комиссии).
--- Весь planner и проверки удалены — используется подход storeDeliveres (IN PLACE подмена spawnPlaces).
+-- FarmShopPhoneServices.lua — сервисный слой: расчёт комиссии доставки.
 
 FarmShopPhoneServices = {}
 

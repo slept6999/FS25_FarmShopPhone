@@ -135,11 +135,13 @@ local function packageLabel(value)
     if value == nil or value == "" then
         return "-"
     end
-    local key = PACKAGE_KEYS[tostring(value)]
-    if key ~= nil then
-        return FarmShopPhone:getText(key)
+    local labels = {}
+    for package in tostring(value):gmatch("[^,]+") do
+        package = package:match("^%s*(.-)%s*$")
+        local key = PACKAGE_KEYS[package]
+        table.insert(labels, key ~= nil and FarmShopPhone:getText(key) or package)
     end
-    return tostring(value)
+    return table.concat(labels, ", ")
 end
 
 --- Форматирует деньги для таблицы истории: "54 608,00 €" (без двойного символа валюты).

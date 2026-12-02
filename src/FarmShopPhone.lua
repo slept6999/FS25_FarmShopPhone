@@ -24,15 +24,17 @@
 --      событиям; факт покупки фиксируется реальным созданием объекта
 --      (VehicleLoadingData/PlaceableLoadingData), а не закрытием каталога.
 --      Финансовые события используются только для расчёта платы за доставку.
---   5. Доставка            - по образцу Store Deliveries: места спавна временно
---      переносятся в безопасную точку рядом с игроком (централизованный
---      beginSpawnOverride/apply/restore). Заказ завершается успехом только после
---      завершения ВСЕХ его загрузок; плата 2.5% списывается при успешном
---      завершении; при выгрузке карты отложенные платежи не создаются.
+--   5. Доставка            - для обычного магазина задаётся основная точка
+--      g_currentMission.storeSpawnPlaces[1], как в Store Deliveries; для
+--      palletBuying нативный PalletSpawner получает сетку квадратных
+--      областей вокруг цели. Паллеты создаёт и размещает игра. Заказ
+--      завершается успехом только после завершения ВСЕХ его загрузок; плата
+--      2.5% списывается при успешном завершении; при выгрузке карты
+--      отложенные платежи не создаются.
 --
 -- Ограничения: каталог остаётся общим (ассортимент не фильтруется по точке);
 -- размещение подтверждается реальным созданием объекта через хуки
--- VehicleLoadingData/PlaceableLoadingData/PalletSpawner; только одиночная игра.
+-- VehicleLoadingData/PlaceableLoadingData; только одиночная игра.
 -------------------------------------------------------------------------------
 
 FarmShopPhone = {}
@@ -68,7 +70,6 @@ FarmShopPhone.HISTORY_BUTTON_RED_HOVER = { 0.98, 0.22, 0.18, 1 }
 FarmShopPhone.HISTORY_BUTTON_RED_PRESSED = { 0.98, 0.22, 0.18, 1 }
 
 FarmShopPhone.SETTLE_TIMEOUT_MS = 4000     -- окно ожидания реального создания объекта после закрытия каталога
-FarmShopPhone.RESTORE_DEBOUNCE_MS = 2000   -- пауза после последнего созданного объекта перед возвратом мест спавна
 
 -- Признаки покупки и доставки (единый источник истины - только здесь).
 FarmShopPhone.purchaseConfirmed = false
@@ -354,17 +355,14 @@ FarmShopPhone.orderActive = false
 FarmShopPhone.shopWasVisible = false
 FarmShopPhone.orderSettled = true       -- заказ полностью разрешён (успех/отмена/ошибка)
 FarmShopPhone.settleTimer = 0           -- окно ожидания реального создания объекта после закрытия каталога
-FarmShopPhone.restoreTimer = 0          -- отложенный возврат мест спавна после появления объектов
 FarmShopPhone.evidenceObjects = 0       -- сколько объектов создано в рамках заказа
 FarmShopPhone.evidenceSpent = 0         -- сумма списаний в рамках заказа (для платы за доставку)
 FarmShopPhone.pendingLoads = {}         -- loading data, запущенные внутри заказа (токен -> заказ)
 FarmShopPhone.pendingLoadCount = 0      -- сколько таких загрузок ещё не завершилось
 FarmShopPhone.pendingWaitTimer = 0      -- страховочный таймаут ожидания загрузок перед завершением заказа
 FarmShopPhone.chargeVerifyPending = nil -- отложенная проверка списания (асинхронный баланс)
-FarmShopPhone.patchedSpawners = {}      -- palletSpawner'ы, чьи места подменял мод
 FarmShopPhone.deliveryFailure = nil     -- причина неудачи размещения ("no_space", ...)
 FarmShopPhone.deliveryPartial = false   -- часть товара не удалось разместить
-FarmShopPhone.lastRestoreConflict = false
 
 -- Плата за телефонный звонок (открытие магазина через телефон).
 FarmShopPhone.CALL_FEE = 10
@@ -385,15 +383,6 @@ FarmShopPhone.previousCursorVisibility = nil
 
 -- Стандартные торговые точки-триггеры карты (ShopTrigger).
 FarmShopPhone.shopTriggers = {}
-
--- Доставка: исходное место спавна покупок и плата за доставку.
-FarmShopPhone.originalSpawnPlace = nil
-FarmShopPhone.appliedSpawnSnapshot = nil   -- значения, которые мод выставил (для проверки конфликтов)
-FarmShopPhone.deliveryApplied = false
-
--- Места спавна паллет станции (подмена для паллетных магазинов).
-FarmShopPhone.palletSpawnBackup = nil
-FarmShopPhone.palletDeliveryApplied = false
 
 -------------------------------------------------------------------------------
 -- Вспомогательные функции
@@ -431,7 +420,6 @@ function FarmShopPhone:loadMap()
     self.activeTab = "shops"
     self.orderActive = false
     self.shopWasVisible = false
-    self.deliveryApplied = false
     self.deliveryTotalCharges = 0
     self.deliveryFarmId = nil
     self.storeAvailabilityTimer = 0
@@ -472,11 +460,9 @@ function FarmShopPhone:deleteMap()
     self.stores = {}
     FarmShopPhone.shopTriggers = {}
 
-    -- Возвращаем места спавна и безопасно завершаем незавершённый заказ.
+    -- Безопасно завершаем незавершённый заказ.
     -- Выгрузка карты не инициирует списание и не создаёт отложенных платежей.
-    self.restoreTimer = 0
     self.pendingWaitTimer = 0
-    self:restoreSpawnPlaces()
     self:resetOrderContext()
 
     -- Разблокируем движение при выгрузке карты
@@ -504,6 +490,11 @@ function FarmShopPhone:openPhone()
 
     if self.phoneOpen then
         self.phoneOpen = false
+        if not self.orderActive and FarmShopPhonePlacement ~= nil then
+            if FarmShopPhonePlacement.restoreIfIdle() then
+                self.restoreTimer = 0
+            end
+        end
         -- Разблокируем движение при закрытии телефона
         if g_localPlayer ~= nil then
             g_localPlayer.isControlEnabled = true
@@ -512,15 +503,20 @@ function FarmShopPhone:openPhone()
         return
     end
 
+    if FarmShopPhonePlacement ~= nil then
+        if not FarmShopPhonePlacement.restoreIfIdle() then
+            print("[FarmShopPhone][UI] Phone cannot open while pallet spawning is still active.")
+            return
+        end
+        self.restoreTimer = 0
+    end
+
     -- Каждый раз при открытии телефона сбрасываем способ получения на "Самовывоз".
     self.fulfillment = "pickup"
     self.storeScrollOffset = 1
     self.activeTab = "shops"
 
-    -- Новый заказ: отменяем следы предыдущей операции и проверяем актуальность списка.
-    if self:isSpawnOverrideActive() then
-        self:restoreSpawnPlaces()
-    end
+    -- Новый заказ: сбрасываем состояние и проверяем актуальность списка.
     self:resetOrderContext()
 
     self:discoverStores()
@@ -544,8 +540,7 @@ function FarmShopPhone:openPhone()
     self:lockPlayerInput()
 end
 
---- Закрывает телефон (оверлей). Не трогает активный заказ: подмена мест спавна
--- снимается только при отмене/завершении заказа или выгрузке миссии (ТЗ s6).
+--- Закрывает телефон (оверлей). Не трогает активный заказ.
 function FarmShopPhone:closePhone()
     self.phoneOpen = false
     -- Разблокируем движение при закрытии телефона
@@ -556,10 +551,16 @@ function FarmShopPhone:closePhone()
     self:unlockPlayerInput()
 end
 
---- Принудительно отменяет текущий заказ: возврат мест спавна, очистка контекста.
+--- Принудительно отменяет текущий заказ и очищает контекст.
 function FarmShopPhone:abortOrder(reason)
     print("[FarmShopPhone][Order] Order cancelled: " .. tostring(reason))
-    self:restoreSpawnPlaces()
+    if FarmShopPhonePlacement ~= nil then
+        if FarmShopPhonePlacement.restoreIfIdle() then
+            self.restoreTimer = 0
+        else
+            self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
+        end
+    end
     self:resetOrderContext()
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.CANCELLED
 end
@@ -639,49 +640,75 @@ end
 -- Вход: rawLoads - снимки загрузок purchaseSnapshots; financeData - суммы комиссий.
 -- Выход: массив PurchaseEntry (агрегировано по itemName); UI читает только purchaseHistory.
 function FarmShopPhone:normalizePurchase(rawLoads, financeData)
-    -- 1. Сначала агрегируем все снимки по itemName
+    -- 1. Агрегируем товары по названию, сохраняя количества каждой упаковки.
     local aggregated = {}
     local stamps = { self:getCurrentGameTime() }
 
     for _, snap in ipairs(rawLoads or {}) do
         snap.purchaseAmount = snap.totalPrice or snap.purchaseAmount or 0
-        local first = (snap.items or {})[1] or {}
-        local itemName = snap.itemName or first.name
-        if itemName == nil or itemName == "" then itemName = "unknown" end
+        local sourceItems = snap.items or {}
+        local first = sourceItems[1] or {}
+        local primaryName = snap.itemName or first.name or "unknown"
+        local priceAssigned = false
 
-        local quantity = snap.quantity or 0
-        if quantity <= 0 then
-            for _, item in ipairs(snap.items or {}) do
-                quantity = quantity + math.max(1, math.floor(tonumber(item.count) or 1))
+        local function addItem(itemName, unit, quantity)
+            if itemName == nil or itemName == "" then
+                itemName = primaryName
+            end
+            local agg = aggregated[itemName]
+            if agg == nil then
+                agg = {
+                    itemName = itemName,
+                    quantity = 0,
+                    unit = unit,
+                    totalPrice = 0,
+                    storeName = self.orderStoreName or "",
+                    timestamp = stamps[1],
+                    purchaseAmount = 0,
+                    items = {},
+                    objectsCount = 0,
+                    time = snap.time or stamps
+                }
+                aggregated[itemName] = agg
+            end
+
+            agg.quantity = agg.quantity + quantity
+            agg.objectsCount = agg.objectsCount + quantity
+            local detail
+            for _, existing in ipairs(agg.items) do
+                if existing.package == unit then
+                    detail = existing
+                    break
+                end
+            end
+            if detail == nil then
+                detail = { name = itemName, package = unit, count = 0 }
+                table.insert(agg.items, detail)
+            end
+            detail.count = detail.count + quantity
+
+            if itemName == primaryName and not priceAssigned then
+                local price = snap.purchaseAmount or 0
+                agg.totalPrice = agg.totalPrice + price
+                agg.purchaseAmount = agg.purchaseAmount + price
+                priceAssigned = true
             end
         end
-        if quantity <= 0 then
-            quantity = math.max(1, snap.objectsCount or 1)
-        end
 
-        local unit = snap.unit or first.package or "piece"
-        local price = snap.purchaseAmount or 0
-
-        if aggregated[itemName] == nil then
-            aggregated[itemName] = {
-                itemName = itemName,
-                quantity = 0,
-                unit = unit,
-                totalPrice = 0,
-                storeName = self.orderStoreName or "",
-                timestamp = stamps[1],
-                purchaseAmount = 0,
-                items = {},
-                objectsCount = 0,
-                time = snap.time or stamps
-            }
+        if #sourceItems == 0 then
+            local quantity = tonumber(snap.quantity) or tonumber(snap.objectsCount) or 1
+            addItem(primaryName, snap.unit or "piece", math.max(1, math.floor(quantity)))
+        else
+            for _, item in ipairs(sourceItems) do
+                local unit = item.package or snap.unit or "piece"
+                local quantity = math.max(1, math.floor(tonumber(item.count) or 1))
+                if #sourceItems == 1 and tonumber(snap.quantity) ~= nil
+                        and snap.quantity > 0 then
+                    quantity = math.floor(snap.quantity)
+                end
+                addItem(item.name or primaryName, unit, quantity)
+            end
         end
-        local agg = aggregated[itemName]
-        agg.quantity = agg.quantity + quantity
-        agg.totalPrice = agg.totalPrice + price
-        agg.purchaseAmount = agg.purchaseAmount + price
-        agg.objectsCount = agg.objectsCount + quantity
-        table.insert(agg.items, { name = itemName, package = unit, count = quantity })
     end
 
     -- 2. Превращаем в массив entries
@@ -740,9 +767,12 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
         purchaseAmt = snapshot.totalPrice or snapshot.purchaseAmount or 0
         deliveryAmt = snapshot.deliveryFee or 0
         callAmt = snapshot.callFee or 0
-        items = snapshot.itemName ~= nil
-            and { { name = snapshot.itemName, package = snapshot.unit, count = snapshot.quantity } }
-            or (snapshot.items or {})
+        items = snapshot.items or {}
+        if #items == 0 and snapshot.itemName ~= nil then
+            items = {
+                { name = snapshot.itemName, package = snapshot.unit, count = snapshot.quantity }
+            }
+        end
         objectsCount = snapshot.quantity or snapshot.objectsCount or 0
         if snapshot.time ~= nil then
             year, month, day, hour, minute = snapshot.time[1], snapshot.time[2],
@@ -756,27 +786,26 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
     end
     local total = purchaseAmt + deliveryAmt + callAmt
     -- Группируем одинаковые товары: вместо "Корм, Корм, Корм" пишем
-    -- название один раз и отдельно считаем количество и упаковку.
+    -- название и упаковку отдельно, чтобы мешок не складывался с паллетой.
     local groups, order = {}, {}
     for _, item in ipairs(items) do
         local name = type(item) == "table" and item.name or item
         local package = type(item) == "table" and item.package or "piece"
         if name ~= nil and name ~= "" then
-            if groups[name] == nil then
-                groups[name] = { name = name, count = 0, package = package }
-                table.insert(order, name)
+            local key = tostring(name) .. "\0" .. tostring(package)
+            if groups[key] == nil then
+                groups[key] = { name = name, count = 0, package = package }
+                table.insert(order, key)
             end
-            groups[name].count = groups[name].count + math.max(1, math.floor(tonumber(item.count) or 1))
-            if package ~= "piece" then
-                groups[name].package = package
-            end
+            local count = type(item) == "table" and tonumber(item.count) or 1
+            groups[key].count = groups[key].count + math.max(1, math.floor(count or 1))
         end
     end
     local names, counts, packages = {}, {}, {}
-    for _, name in ipairs(order) do
-        table.insert(names, name)
-        table.insert(counts, tostring(groups[name].count))
-        table.insert(packages, groups[name].package)
+    for _, key in ipairs(order) do
+        table.insert(names, groups[key].name)
+        table.insert(counts, tostring(groups[key].count))
+        table.insert(packages, groups[key].package)
     end
     local itemNames = table.concat(names, ", ")
     local itemCount = table.concat(counts, ", ")

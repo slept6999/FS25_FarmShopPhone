@@ -410,19 +410,9 @@ class TestLegacyRemoval(unittest.TestCase):
             with open(os.path.join(ROOT, "src", name), encoding="utf-8-sig") as handle:
                 self.lua.execute(handle.read())
 
-    def test_restore_spawn_places_uses_only_placement_module(self):
-        self.lua.execute("""
-            placementCalled = false
-            legacyCalled = false
-            FarmShopPhonePlacement.restore = function() placementCalled = true; return true end
-            FarmShopPhone.restoreSpawnPlaceToOriginal = function() legacyCalled = true; return true end
-            FarmShopPhone.restorePalletSpawnPlaces = function() legacyCalled = true; return true end
-            FarmShopPhone.deliveryApplied = false
-            FarmShopPhone.palletDeliveryApplied = false
-            FarmShopPhone:restoreSpawnPlaces()
-        """)
-        self.assertTrue(self.lua.eval("placementCalled"))
-        self.assertFalse(self.lua.eval("legacyCalled"))
+    def test_placement_module_has_no_custom_restore_path(self):
+        self.assertIsNone(self.lua.eval("FarmShopPhonePlacement.restore"))
+        self.assertIsNone(self.lua.eval("FarmShopPhone.restoreSpawnPlaces"))
 
     def test_placement_apply_overrides_single_point(self):
         self.lua.execute("""

@@ -14,35 +14,7 @@ function FarmShopPhone:setOrderState(state)
     FarmShopPhone.orderState = state
 end
 
--------------------------------------------------------------------------------
--- Централизованное управление временной подменой мест спавна (ТЗ s6)
--------------------------------------------------------------------------------
-
---- Начинает операцию подмены мест спавна. Исходное состояние сохраняется один раз.
-function FarmShopPhone:beginSpawnOverride()
-    -- Фактическая подмена делается фасадом через адаптер apply.
-    print("[FarmShopPhone][SpawnRestore] Spawn override started.")
-end
-
---- true, если подмена мест спавна сейчас активна.
-function FarmShopPhone:isSpawnOverrideActive()
-    return FarmShopPhonePlacement ~= nil and FarmShopPhonePlacement.isActive()
-end
-
---- Полный возврат мест спавна. Идемпотентно. Возвращает false, если хотя бы один
--- конфликт не позволил восстановить исходное состояние (не выдаём успех за факт).
-function FarmShopPhone:restoreSpawnPlaces()
-    if FarmShopPhonePlacement ~= nil then
-        FarmShopPhonePlacement.restore()
-    end
-
-    if not self:isSpawnOverrideActive() then
-        self.callPosition = nil
-        self.deliveryTarget = nil
-        self.deliverySize = nil
-    end
-    return true
-end
+--
 
 --- Очищает временный контекст заказа (ссылки, флаги, блокировки).
 -- Не трогает сведения о реально купленном товаре до завершения обработки доставки.
@@ -55,7 +27,6 @@ function FarmShopPhone:resetOrderContext()
     self.catalogOpenedByUs = false
     self.orderSettled = true
     self.settleTimer = 0
-    self.restoreTimer = 0
     self.evidenceObjects = 0
     self.evidenceItems = {}
     self.evidenceSpent = 0
@@ -79,12 +50,10 @@ function FarmShopPhone:resetOrderContext()
     self.partialOrdered = nil
     self.partialDelivered = nil
     self.pendingWaitTimer = 0
-    self.patchedSpawners = {}
     self.callFeeCharged = false
     self.callFeeAmount = 0
     self.deliveryFailure = nil
     self.deliveryPartial = false
-    self.lastRestoreConflict = false
     FarmShopPhone.deliveryTotalCharges = 0
     FarmShopPhone.deliveryFarmId = nil
     self.callPosition = nil
@@ -97,12 +66,15 @@ end
 
 --- Очищает временное состояние при выгрузке миссии.
 function FarmShopPhone:cleanupDeliveryContext()
-    self:restoreSpawnPlaces()
     self:resetOrderContext()
+    self.restoreTimer = 0
+    if FarmShopPhonePlacement ~= nil then
+        FarmShopPhonePlacement.restore()
+    end
     FarmShopPhone.deliveryTotalCharges = 0
     FarmShopPhone.deliveryFarmId = nil
     self.phoneOpen = false
-    print("[FarmShopPhone][SpawnRestore] Delivery context cleaned up on mission unload.")
+    print("[FarmShopPhone] Delivery context cleaned up on mission unload.")
 end
 
 function FarmShopPhone:captureCallPosition()

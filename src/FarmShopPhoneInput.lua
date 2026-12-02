@@ -123,6 +123,9 @@ function FarmShopPhone:getInteractiveElements()
         enabled = hasStore,
         action = function(self)
             self.fulfillment = "pickup"
+            if FarmShopPhonePlacement ~= nil and FarmShopPhonePlacement.restoreIfIdle() then
+                self.restoreTimer = 0
+            end
             self:setOrderState(FarmShopPhone.ORDER_STATE.FULFILLMENT_SELECTED)
         end
     })
@@ -132,10 +135,7 @@ function FarmShopPhone:getInteractiveElements()
         rect = {deliveryX, cardY, cardW, cardH},
         enabled = hasStore,
         action = function(self)
-            self.fulfillment = "delivery"
-            self:setOrderState(FarmShopPhone.ORDER_STATE.FULFILLMENT_SELECTED)
-            self:prepareDeliveryTarget(self.stores[self.selectedStore],
-                FarmShopPhone.DELIVERY_SAFETY.defaultSize)
+            self:selectDelivery()
         end
     })
 
@@ -471,10 +471,7 @@ function FarmShopPhone:updatePhoneInput(dt)
         phone:afterElementAction("pickup")
     end)
     self:handleKey(Input.KEY_d, function(phone)
-        phone.fulfillment = "delivery"
-        phone:setOrderState(FarmShopPhone.ORDER_STATE.FULFILLMENT_SELECTED)
-        phone:prepareDeliveryTarget(phone.stores[phone.selectedStore],
-            FarmShopPhone.DELIVERY_SAFETY.defaultSize)
+        phone:selectDelivery()
         phone:afterElementAction("delivery")
     end)
     self:handleKey(Input.KEY_left, function(phone)
@@ -483,10 +480,7 @@ function FarmShopPhone:updatePhoneInput(dt)
         phone:afterElementAction("pickup")
     end)
     self:handleKey(Input.KEY_right, function(phone)
-        phone.fulfillment = "delivery"
-        phone:setOrderState(FarmShopPhone.ORDER_STATE.FULFILLMENT_SELECTED)
-        phone:prepareDeliveryTarget(phone.stores[phone.selectedStore],
-            FarmShopPhone.DELIVERY_SAFETY.defaultSize)
+        phone:selectDelivery()
         phone:afterElementAction("delivery")
     end)
 

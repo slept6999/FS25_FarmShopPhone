@@ -1,4 +1,4 @@
--- FarmShopPhoneShop.lua — модуль FS25 Farm Shop Phone (минимум: только подмена spawnPlaces).
+-- FarmShopPhoneShop.lua — модуль FS25 Farm Shop Phone.
 -- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
 
 local function getText(name)
@@ -136,23 +136,16 @@ function FarmShopPhone:openShop()
     self.catalogOpenedByUs = false
     self.orderSettled = false
     self.settleTimer = 0
-    self.restoreTimer = 0
     self.evidenceObjects = 0
     self.evidenceSpent = 0
     self.pendingLoads = {}
     self.pendingLoadCount = 0
     self.pendingWaitTimer = 0
-    self.patchedSpawners = {}
     self.callFeeCharged = false
     self.callFeeAmount = 0
     self.deliveryFailure = nil
     self.deliveryPartial = false
-    self.lastRestoreConflict = false
     self:setOrderState(FarmShopPhone.ORDER_STATE.SHOP_OPENING)
-
-    if self:isSpawnOverrideActive() then
-        self:restoreSpawnPlaces()
-    end
 
     self.orderStore = store
 
@@ -199,6 +192,9 @@ function FarmShopPhone:openShop()
 
     self.catalogOpenedByUs = true
     self.orderActive = true
+    if self.fulfillment == "delivery" and store.kind == "palletBuying" then
+        self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
+    end
     if self.fulfillment == "delivery" then
         self:setOrderState(FarmShopPhone.ORDER_STATE.DELIVERY_PENDING)
     else
@@ -207,11 +203,12 @@ function FarmShopPhone:openShop()
     return true
 end
 
---- Подготовка точки доставки (подход storeDeliveres: без проверок).
+--- Подготовка штатной точки спавна выбранного магазина для доставки.
 function FarmShopPhone:prepareDelivery(store)
     if self.fulfillment ~= "delivery" then
         return true
     end
+
     if not self:prepareDeliveryTarget(store, FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
         return fallBackToPickup(self, "player position unavailable")
     end
@@ -223,11 +220,14 @@ function FarmShopPhone:prepareDelivery(store)
     local callOk, applied, reason = pcall(
         FarmShopPhonePlacement.apply, store, self.deliveryTarget)
     if not callOk or not applied then
-        if FarmShopPhonePlacement.restore ~= nil then
-            FarmShopPhonePlacement.restore()
-        end
         return fallBackToPickup(self, callOk and reason or applied)
     end
 
     return true
+end
+
+function FarmShopPhone:selectDelivery()
+    self.fulfillment = "delivery"
+    self:setOrderState(FarmShopPhone.ORDER_STATE.FULFILLMENT_SELECTED)
+    return self:prepareDelivery(self.stores[self.selectedStore])
 end

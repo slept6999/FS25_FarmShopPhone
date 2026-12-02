@@ -5,6 +5,8 @@ local function getText(name)
     return g_i18n:getText(name)
 end
 
+FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS = 1500
+
 --- Устанавливает перехват статистики финансов для начисления платы за доставку.
 function FarmShopPhone:installFinanceHook()
     if self.financeHookInstalled or FarmStats == nil or FarmStats.changeFinanceStats == nil then
@@ -208,8 +210,6 @@ function FarmShopPhone:installPurchaseHooks()
         print("[FarmShopPhone][Purchase] Hook installed: PlaceableLoadingData.load")
     end
 
-    -- Паллеты: подход storeDeliveres - игра sama размещает паллеты в подменённой spawnPlaces[1].
-    -- Хук onSpawnSearchFinished удалён - никакого ручного перемещения объектов.
 end
 
 --- Определяет тип упаковки по имени файла/типу товара.
@@ -350,8 +350,14 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                         if existing.name == itemName
                                                 and tostring(existing.sourceFile) == tostring(sourceFile)
                                                 and existing.package == "pallet" then
-                                            -- Уже есть такая палета, обновляем count = quantity
-                                            existing.count = quantity or existing.count
+                                            -- Каждая загрузка без MIP создаёт одну паллету;
+                                            -- MIP позже заменит счётчик точным количеством.
+                                            if quantity ~= nil then
+                                                existing.count = math.max(
+                                                    tonumber(existing.count) or 0, quantity)
+                                            else
+                                                existing.count = (tonumber(existing.count) or 0) + 1
+                                            end
                                             duplicate = true
                                             break
                                         end
@@ -404,8 +410,10 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
 
     if self.fulfillment == "delivery" then
         FarmShopPhone.pendingDelivery = true
-        -- Отложенный возврат мест спавна: ждание опустошения очереди паллет.
-        self.restoreTimer = FarmShopPhone.RESTORE_DEBOUNCE_MS
+        if FarmShopPhonePlacement ~= nil
+                and FarmShopPhonePlacement.getKind() == "palletBuying" then
+            self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
+        end
     end
 end
 
@@ -471,7 +479,6 @@ function FarmShopPhone:finalizeOrderSuccess()
         end
         self:setOrderState(FarmShopPhone.ORDER_STATE.DELIVERY_COMPLETED)
     else
-        self:restoreSpawnPlaces()
         self:setOrderState(FarmShopPhone.ORDER_STATE.COMPLETED)
         self:notifyOrderResult("pickup")
         FarmShopPhone.purchaseConfirmed = false
@@ -552,8 +559,6 @@ function FarmShopPhone:settleDeliveryFailure()
     self:notifyDeliveryError(self.deliveryPartial and "FSP_DELIVERY_PARTIAL" or "FSP_DELIVERY_FAILED")
 
     -- Повторную покупку не создаём, плату за доставку не списываем.
-    self.restoreTimer = 0
-    self:restoreSpawnPlaces()
     -- Частичная доставка: возвращаем деньги за неразмещённый товар и считаем
     -- доставку только по факту доставленного.
     local expected, delivered = 0, 0
@@ -653,24 +658,7 @@ function FarmShopPhone:handleFinanceStats(amount, statType)
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_PENDING)
 end
 
---- Отложенный возврат мест спавна после появления объектов.
--- Не выполняется, пока каталог магазина открыт: игрок может докупить паллеты.
-function FarmShopPhone:processRestoreTimer(dt)
-    if self.restoreTimer > 0 then
-        if self.orderActive and g_gui ~= nil and g_gui:getIsGuiVisible() then
-            return
-        end
-        self.restoreTimer = self.restoreTimer - dt
-        if self.restoreTimer <= 0 then
-            self.restoreTimer = 0
-            self:restoreSpawnPlaces()
-        end
-    end
-end
-
---- Пересчитывает точку доставки по текущему положению игрока и повторно
---- накладывает кольцо. Вызывается во время активного заказа, если игрок ушёл
---- от точки, с которой делал звонок.
+--- Повторно задаёт общую точку спавна Store Deliveries по текущей позиции игрока.
 function FarmShopPhone:refreshDeliveryPlacement()
     if self.fulfillment ~= "delivery" or self.orderStore == nil or FarmShopPhonePlacement == nil then
         return false
@@ -679,7 +667,6 @@ function FarmShopPhone:refreshDeliveryPlacement()
             self.deliverySize or FarmShopPhone.DELIVERY_SAFETY.defaultSize) then
         return false
     end
-    -- Подход storeDeliveries: одна точка deliveryTarget, модифицируем spawnPlaces[1] in-place.
     local ok, result = pcall(FarmShopPhonePlacement.apply, self.orderStore, self.deliveryTarget)
     if not ok or result ~= true then
         return false
@@ -693,12 +680,37 @@ function FarmShopPhone:refreshDeliveryPlacement()
     return true
 end
 
+function FarmShopPhone:processPalletSpawnRestore(dt)
+    if self.restoreTimer == nil or self.restoreTimer <= 0 then
+        return
+    end
+
+    if self.orderActive and g_gui ~= nil and g_gui.getIsGuiVisible ~= nil
+            and g_gui:getIsGuiVisible() then
+        return
+    end
+
+    if (self.pendingLoadCount or 0) > 0
+            or (FarmShopPhonePlacement ~= nil
+                and FarmShopPhonePlacement.hasPendingPalletSpawns()) then
+        self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
+        return
+    end
+
+    self.restoreTimer = self.restoreTimer - dt
+    if self.restoreTimer <= 0 then
+        self.restoreTimer = 0
+        if FarmShopPhonePlacement ~= nil then
+            FarmShopPhonePlacement.restore()
+        end
+    end
+end
+
 function FarmShopPhone:update(dt)
     -- Блокировщик проверяет, закрылся ли ShopMenu минуя changeScreen.
     if FarmShopPhoneInputBlocker ~= nil and FarmShopPhoneInputBlocker.update ~= nil then
         FarmShopPhoneInputBlocker:update(dt)
     end
-
     -- Обработка клавиши O (открыть/закрыть телефон) через edge detection.
     -- Не используем перехват PlayerInputComponent, чтобы не конфликтовать с движением игрока и мышью.
     local oPressed = Input.isKeyPressed(Input.KEY_o)
@@ -790,8 +802,6 @@ function FarmShopPhone:update(dt)
             self.settleTimer = 0
             if not FarmShopPhone.purchaseConfirmed then
                 print("[FarmShopPhone][Order] No purchase confirmed: order cancelled.")
-                self.restoreTimer = 0
-                self:restoreSpawnPlaces()
                 self:setOrderState(FarmShopPhone.ORDER_STATE.CANCELLED)
                 self.orderSettled = true
                 self.orderActive = false
@@ -802,9 +812,6 @@ function FarmShopPhone:update(dt)
             end
         end
     end
-
-    -- Отложенный возврат мест спавна после появления объектов.
-    self:processRestoreTimer(dt)
 
     -- Страховочный таймаут ожидания загрузок: не дождались — не заявляем успешную доставку.
     if self.pendingWaitTimer > 0 and not self.orderSettled and self:canSettleOrder() then
@@ -826,6 +833,8 @@ function FarmShopPhone:update(dt)
     else
         self.storeAvailabilityTimer = 0
     end
+
+    self:processPalletSpawnRestore(dt)
 end
 
 function FarmShopPhone:draw()
