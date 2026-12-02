@@ -10,7 +10,6 @@
 FarmShopPhonePlacement = {}
 
 local listBackups = {}
-local originNode = nil
 local active = false
 local activeKind = nil
 
@@ -56,19 +55,21 @@ local function restoreList(list, original)
 end
 
 local function ensureOriginNode()
-    if originNode ~= nil and (isAlive == nil or isAlive(originNode)) then
+    if FarmShopPhone.deliveryOriginNode ~= nil
+        and (isAlive == nil or isAlive(FarmShopPhone.deliveryOriginNode)) then
         return true
     end
     if createTransformGroup == nil or getRootNode == nil or setTranslation == nil or setRotation == nil then
         return false
     end
     local ok = pcall(function()
-        originNode = createTransformGroup("FarmShopPhoneDeliveryOrigin")
-        link(originNode, getRootNode())
-        setTranslation(originNode, 0, 0, 0)
-        setRotation(originNode, 0, 0, 0)
+        FarmShopPhone.deliveryOriginNode =
+            createTransformGroup("FarmShopPhoneDeliveryOrigin")
+        link(FarmShopPhone.deliveryOriginNode, getRootNode())
+        setTranslation(FarmShopPhone.deliveryOriginNode, 0, 0, 0)
+        setRotation(FarmShopPhone.deliveryOriginNode, 0, 0, 0)
     end)
-    return ok and originNode ~= nil
+    return ok and FarmShopPhone.deliveryOriginNode ~= nil
 end
 
 local function isValidPlaceable(placeable, kind)
@@ -98,6 +99,10 @@ function FarmShopPhonePlacement.restore()
     end
     active = false
     activeKind = nil
+    -- Сбрасываем реестр подменённых спавнеров
+    if FarmShopPhone ~= nil then
+        FarmShopPhone.patchedSpawners = {}
+    end
     if count > 0 then
         print("[FarmShopPhone][Placement] Restored " .. tostring(count) .. " spawn list(s).")
     end
@@ -151,6 +156,9 @@ function FarmShopPhonePlacement.apply(store, target, plan)
                 lists[#lists + 1] = list
             end
         end
+        -- Регистрируем спавнер для отслеживания неудач размещения
+        FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
+        FarmShopPhone.patchedSpawners[spawner] = true
     else
         local mission = g_currentMission
         local list = mission ~= nil and mission.storeSpawnPlaces or nil

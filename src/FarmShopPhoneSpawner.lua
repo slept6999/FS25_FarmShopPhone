@@ -6,7 +6,7 @@ local RING_SPAWN = {
     slots = { 8, 14, 20 }
 }
 
-local function cloneSpawnPlace(source)
+function cloneSpawnPlace(source)
     local place = {}
     for key, value in pairs(source or {}) do
         -- Все скалярные поля копируем; startNode заменим на нейтральный узел ниже.

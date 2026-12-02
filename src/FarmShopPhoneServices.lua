@@ -327,6 +327,11 @@ function FarmShopPhoneServices.plan(ctx)
     for _, t in pairs(types) do table.insert(typeList, t) end
     table.sort(typeList, function(a,b) return (a.width*a.length) > (b.width*b.length) end)
 
+    -- Если нет товаров для размещения, возвращаем пустой план
+    if #typeList == 0 then
+        return { mode = "delivery", points = {} }
+    end
+
     local points = {}
 
     -- 1. Собираем ВСЕ кольца до maxRadius
