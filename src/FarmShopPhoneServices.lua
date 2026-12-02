@@ -386,20 +386,22 @@ function FarmShopPhoneServices.plan(ctx)
         if #points >= needed then break end
 
         for _, ptype in ipairs(typeList) do
-            if ptype.remaining <= 0 then goto next_type_ground end
-            if #points >= needed then break end
-
-            for _, slot in ipairs(ring.slots) do
-                if ptype.remaining <= 0 then break end
+            if ptype.remaining <= 0 then
+                -- goto next_type_ground (replaced with flag for Lua compatibility)
+            else
                 if #points >= needed then break end
 
-                local placed = tryPlaceInSlot(slot, ptype, 0, points, occupied, clearance, verticalClearance)
-                if placed then
-                    table.insert(points, placed)
-                    ptype.remaining = ptype.remaining - 1
+                for _, slot in ipairs(ring.slots) do
+                    if ptype.remaining <= 0 then break end
+                    if #points >= needed then break end
+
+                    local placed = tryPlaceInSlot(slot, ptype, 0, points, occupied, clearance, verticalClearance)
+                    if placed then
+                        table.insert(points, placed)
+                        ptype.remaining = ptype.remaining - 1
+                    end
                 end
             end
-            ::next_type_ground::
         end
     end
 
@@ -413,21 +415,23 @@ function FarmShopPhoneServices.plan(ctx)
             if #points >= needed then break end
 
             for _, ptype in ipairs(typeList) do
-                if ptype.remaining <= 0 then goto next_type_upper end
-                if #points >= needed then break end
-
-                for _, slot in ipairs(ring.slots) do
-                    if ptype.remaining <= 0 then break end
+                if ptype.remaining <= 0 then
+                    -- goto next_type_upper (replaced with flag for Lua compatibility)
+                else
                     if #points >= needed then break end
 
-                    local placed = tryPlaceInSlot(slot, ptype, layer, points, occupied, clearance, verticalClearance)
-                    if placed then
-                        table.insert(points, placed)
-                        ptype.remaining = ptype.remaining - 1
-                        placedInLayer = placedInLayer + 1
+                    for _, slot in ipairs(ring.slots) do
+                        if ptype.remaining <= 0 then break end
+                        if #points >= needed then break end
+
+                        local placed = tryPlaceInSlot(slot, ptype, layer, points, occupied, clearance, verticalClearance)
+                        if placed then
+                            table.insert(points, placed)
+                            ptype.remaining = ptype.remaining - 1
+                            placedInLayer = placedInLayer + 1
+                        end
                     end
                 end
-                ::next_type_upper::
             end
         end
 
