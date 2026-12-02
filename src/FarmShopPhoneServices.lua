@@ -297,7 +297,7 @@ function FarmShopPhoneServices.plan(ctx)
     local occupied = ctx.occupied or {}
     local clearance = ctx.clearance or 0
     local verticalClearance = ctx.verticalClearance or 0
-    local maxLayers = layout.maxLayers or 3
+    local maxLayers = layout.maxLayers or 2  -- 2 яруса по умолчанию (слой 0 на земле + слой 1 поверх)
     local maxRadius = ctx.maxRadius or 15.0
     local terrainHeightFn = ctx.terrainHeightFn
     local gridSize = layout.gridSize or 5  -- 5x5 grid by default
