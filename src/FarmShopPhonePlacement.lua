@@ -79,7 +79,8 @@ function FarmShopPhonePlacement.apply(store, target)
     end
 
     -- Для паллетных магазинов также модифицируем palletSpawner.spawnPlaces[1]
-    -- (PalletSpawner использует свой список, а не общий storeSpawnPlaces)
+    -- (PalletSpawner использует свой список, а не общий storeSpawnPlaces).
+    -- Поля в spawnPlaces называются x/y/z (не startX/Y/Z как в storeSpawnPlaces).
     if kind == "palletBuying" then
         local placeable = store.placeable
         if placeable ~= nil then
@@ -89,13 +90,15 @@ function FarmShopPhonePlacement.apply(store, target)
                 if spawner ~= nil and spawner.spawnPlaces ~= nil and #spawner.spawnPlaces > 0 then
                     local place = spawner.spawnPlaces[1]
                     saveFields(place)
-                    place.startX, place.startY, place.startZ = target[1], target[2], target[3]
+                    place.x, place.y, place.z = target[1], target[2], target[3]
                     place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
                     place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
                     place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
                     if target[13] ~= nil then place.teleportX = target[13] end
                     if target[14] ~= nil then place.teleportY = target[14] end
                     if target[15] ~= nil then place.teleportZ = target[15] end
+                    -- Также продублируем в startX/Y/Z для полноты покрытия
+                    place.startX, place.startY, place.startZ = target[1], target[2], target[3]
                     modified = modified + 1
                     FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
                     FarmShopPhone.patchedSpawners[spawner] = true
