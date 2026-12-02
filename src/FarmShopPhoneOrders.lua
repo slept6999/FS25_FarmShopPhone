@@ -211,6 +211,43 @@ function FarmShopPhone:installPurchaseHooks()
     -- Паллеты: неудача поиска места (только для спавнеров, чьи места подменял мод).
     if PalletSpawner ~= nil and PalletSpawner.onSpawnSearchFinished ~= nil and Utils ~= nil then
         PalletSpawner.onSpawnSearchFinished = Utils.appendedFunction(PalletSpawner.onSpawnSearchFinished, function(self, location)
+            -- Диагностика: записываем структуру игрового PalletSpawner в лог.
+            -- Это нужно один раз при первом вызове, чтобы определить поля объекта.
+            if FarmShopPhone._palletSpawnerDiagnosed ~= true then
+                FarmShopPhone._palletSpawnerDiagnosed = true
+                local diag = {}
+                table.insert(diag, "[FarmShopPhone][Diag] PalletSpawner.onSpawnSearchFinished called")
+                table.insert(diag, string.format("  location=%s", tostring(location)))
+                if self ~= nil then
+                    table.insert(diag, string.format("  self.type=%s", type(self)))
+                    table.insert(diag, string.format("  self.class=%s", tostring(self.class)))
+                    table.insert(diag, string.format("  self.typeName=%s", tostring(self.typeName)))
+                    local fields = {}
+                    for k, v in pairs(self) do
+                        if type(v) ~= "function" and type(v) ~= "table" and type(v) ~= "userdata" then
+                            table.insert(fields, string.format("    %s=%s", tostring(k), tostring(v)))
+                        elseif type(v) == "table" then
+                            table.insert(fields, string.format("    %s=<table %d entries>", tostring(k), #v))
+                        end
+                    end
+                    table.sort(fields)
+                    for _, f in ipairs(fields) do
+                        table.insert(diag, f)
+                    end
+                    if self.spawnPlaces ~= nil then
+                        table.insert(diag, string.format("  spawnPlaces.count=%d", #self.spawnPlaces))
+                        for i = 1, math.min(3, #self.spawnPlaces) do
+                            local p = self.spawnPlaces[i]
+                            table.insert(diag, string.format("    spawnPlaces[%d]: x=%.1f y=%.1f z=%.1f", i,
+                                p.startX or p.x or 0, p.startY or p.y or 0, p.startZ or p.z or 0))
+                        end
+                    end
+                else
+                    table.insert(diag, "  self=nil")
+                end
+                print(table.concat(diag, "\n"))
+            end
+
             if location == nil and FarmShopPhone.patchedSpawners[self]
                     and FarmShopPhone.orderActive and not FarmShopPhone.orderSettled
                     and FarmShopPhone.fulfillment == "delivery" then
