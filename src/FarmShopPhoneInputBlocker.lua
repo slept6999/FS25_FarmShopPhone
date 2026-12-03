@@ -64,7 +64,6 @@ function FarmShopPhoneInputBlocker:isInsideShopTrigger()
 end
 
 --- Перехват ShopTrigger:triggerCallback только для отслеживания состояния игрока.
--- Сигнатура проверена по dataS/scripts/triggers/ShopTrigger.lua (скрипт v1.20.0.0):
 -- triggerCallback(triggerId, otherId, onEnter, onLeave, onStay).
 function FarmShopPhoneInputBlocker:installTriggerProbe()
     if self.triggerWrapped or ShopTrigger == nil or ShopTrigger.triggerCallback == nil then
