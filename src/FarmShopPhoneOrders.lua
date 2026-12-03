@@ -256,6 +256,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     local storeName = loadData ~= nil and loadData.storeItem ~= nil
         and (loadData.storeItem.name or loadData.storeItem.title) or nil
     local params = loadData ~= nil and loadData.customParameters or nil
+    local palletSpawnerLoad = params ~= nil and params.spawnEmpty == true
     print(string.format("[FarmShopPhone][Purchase] Load data: file=%s qty=%s spawnEmpty=%s",
         tostring(sourceFile), tostring(quantity), tostring(params ~= nil and params.spawnEmpty)))
 
@@ -286,6 +287,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
             end
             if first ~= nil then
                 first.count = quantity
+                first.quantityFromConfig = true
                 print(string.format("[FarmShopPhone][Purchase] MIP qty applied: %s -> %d",
                     base, quantity))
             end
@@ -323,8 +325,8 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                 end
                                 -- Движок может загружать один файл несколько раз (паллеты, техника).
                                 -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
-                                -- Палеты: движок создаёт base+load для КАЖДОЙ паллеты (2 объекта на паллету).
-                                -- НЕ схлопываем паллеты по sourceFile — используем quantity из конфига покупки.
+                                -- В обычном магазине base+load идут парой для одной паллеты;
+                                -- PalletSpawner (spawnEmpty=true) выдаёт отдельную загрузку на паллету.
                                 -- Только "piece" (база+груз техники) схлопываем как 1 объект.
                                 local duplicate = false
                                 local existingList = batchItems
@@ -343,20 +345,26 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                         end
                                     end
                                 elseif package == "pallet" then
-                                    -- Палеты: НЕ дедуплицируем по sourceFile.
-                                    -- Группируем по name+sourceFile, count = quantity из конфига покупки.
-                                    -- Проверяем, есть ли уже такая позиция в batchItems
                                     for _, existing in ipairs(existingList) do
                                         if existing.name == itemName
                                                 and tostring(existing.sourceFile) == tostring(sourceFile)
                                                 and existing.package == "pallet" then
-                                            -- Каждая загрузка без MIP создаёт одну паллету;
-                                            -- MIP позже заменит счётчик точным количеством.
                                             if quantity ~= nil then
                                                 existing.count = math.max(
                                                     tonumber(existing.count) or 0, quantity)
-                                            else
-                                                existing.count = (tonumber(existing.count) or 0) + 1
+                                                existing.quantityFromConfig = true
+                                                if not palletSpawnerLoad then
+                                                    existing.standardPalletLoadCount = quantity * 2
+                                                end
+                                            elseif not existing.quantityFromConfig then
+                                                if palletSpawnerLoad then
+                                                    existing.count = (tonumber(existing.count) or 0) + 1
+                                                else
+                                                    existing.standardPalletLoadCount =
+                                                        (tonumber(existing.standardPalletLoadCount) or 1) + 1
+                                                    existing.count = math.floor(
+                                                        (existing.standardPalletLoadCount + 1) / 2)
+                                                end
                                             end
                                             duplicate = true
                                             break
@@ -369,6 +377,14 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                         name = itemName, package = package,
                                         count = quantity or 1, sourceFile = sourceFile
                                     }
+                                    if package == "pallet" and quantity ~= nil then
+                                        item.quantityFromConfig = true
+                                        if not palletSpawnerLoad then
+                                            item.standardPalletLoadCount = quantity * 2
+                                        end
+                                    elseif package == "pallet" and not palletSpawnerLoad then
+                                        item.standardPalletLoadCount = 1
+                                    end
                                     self.evidenceItems = self.evidenceItems or {}
                                     table.insert(self.evidenceItems, item)
                                     table.insert(batchItems, item)

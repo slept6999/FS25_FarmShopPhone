@@ -18,36 +18,88 @@ def load_lua(*filenames):
 
 
 class TestAutomaticDeliveryPlacement(unittest.TestCase):
-    def test_pallet_creation_callbacks_count_every_pallet(self):
+    def test_pallet_spawner_count_scales_with_any_batch_size(self):
         lua = load_lua("FarmShopPhone.lua", "FarmShopPhoneOrders.lua")
         lua.execute("""
+            print = function() end
             FarmShopPhone.fulfillment = "delivery"
-            FarmShopPhone.orderActive = true
-            FarmShopPhone.orderSettled = false
-            FarmShopPhone.orderToken = 7
-            FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.PURCHASE_PENDING
-            FarmShopPhone.purchaseSnapshots = {
-                {items = {}, objectsCount = 0, hasObjects = false, closed = false}
-            }
-            FarmShopPhone.evidenceItems = {}
-            FarmShopPhone.evidenceObjects = 0
             FarmShopPhone.setOrderState = function() end
             FarmShopPhone.getCurrentGameTime = function() return 2026, 12, 2, 15, 0 end
-            FarmShopPhone.RESTORE_DEBOUNCE_MS = 0
-            for _ = 1, 10 do
-                local object = {getName = function() return "Dry milk" end}
-                FarmShopPhone:onOrderObjectsCreated({object}, {
-                    storeItem = {
-                        xmlFilename = "milkPowderSackPallet.xml",
-                        name = "Dry milk"
-                    },
-                    customParameters = {spawnEmpty = true}
-                })
+            local failures = {}
+            for expected = 1, 100 do
+                FarmShopPhone.orderActive = true
+                FarmShopPhone.orderSettled = false
+                FarmShopPhone.orderToken = 7
+                FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.PURCHASE_PENDING
+                FarmShopPhone.purchaseSnapshots = {
+                    {items = {}, objectsCount = 0, hasObjects = false, closed = false}
+                }
+                FarmShopPhone.evidenceItems = {}
+                FarmShopPhone.evidenceObjects = 0
+                FarmShopPhone.deliveredLoads = {}
+                for _ = 1, expected do
+                    local object = {getName = function() return "Dry milk" end}
+                    FarmShopPhone:onOrderObjectsCreated({object}, {
+                        storeItem = {
+                            xmlFilename = "milkPowderSackPallet.xml",
+                            name = "Dry milk"
+                        },
+                        customParameters = {spawnEmpty = true}
+                    })
+                end
+                local actual = FarmShopPhone.purchaseSnapshots[1].items[1].count
+                if actual ~= expected then
+                    table.insert(failures, expected)
+                end
             end
-            palletCount = FarmShopPhone.purchaseSnapshots[1].items[1].count
+            failureCount = #failures
         """)
 
-        self.assertEqual(lua.eval("palletCount"), 10)
+        self.assertEqual(lua.eval("failureCount"), 0)
+
+    def test_standard_store_count_and_history_display_scale_with_any_batch_size(self):
+        lua = load_lua("FarmShopPhone.lua", "FarmShopPhoneOrders.lua")
+        lua.execute("""
+            print = function() end
+            FarmShopPhone.fulfillment = "pickup"
+            FarmShopPhone.orderStoreName = "Test shop"
+            FarmShopPhone.orderToken = 7
+            FarmShopPhone.setOrderState = function() end
+            FarmShopPhone.getCurrentGameTime = function() return 2026, 12, 2, 15, 0 end
+            local failures = {}
+            for expected = 1, 100 do
+                FarmShopPhone.orderActive = true
+                FarmShopPhone.orderSettled = false
+                FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.PURCHASE_PENDING
+                FarmShopPhone.purchaseSnapshots = {
+                    {items = {}, objectsCount = 0, hasObjects = false, closed = false}
+                }
+                FarmShopPhone.evidenceItems = {}
+                FarmShopPhone.evidenceObjects = 0
+                FarmShopPhone.deliveredLoads = {}
+                for _ = 1, expected * 2 do
+                    local object = {getName = function() return "Dry milk" end}
+                    FarmShopPhone:onOrderObjectsCreated({object}, {
+                        storeItem = {
+                            xmlFilename = "milkPowderSackPallet.xml",
+                            name = "Dry milk"
+                        }
+                    })
+                end
+                local snapshot = FarmShopPhone.purchaseSnapshots[1]
+                local entries = FarmShopPhone:normalizePurchase({snapshot}, {delivery=0, call=0})
+                FarmShopPhone.orderSettled = true
+                FarmShopPhone.purchaseHistory = {}
+                FarmShopPhone:addPurchaseHistoryEntry(entries[1])
+                local historyCount = FarmShopPhone.purchaseHistory[1].itemCount
+                if entries[1].quantity ~= expected or historyCount ~= tostring(expected) then
+                    table.insert(failures, expected)
+                end
+            end
+            failureCount = #failures
+        """)
+
+        self.assertEqual(lua.eval("failureCount"), 0)
 
     def test_history_keeps_bag_and_pallet_counts_separate(self):
         lua = load_lua("FarmShopPhone.lua")
@@ -77,6 +129,53 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
         self.assertEqual(lua.eval("historyPackages"), "pallet, bag")
         self.assertEqual(lua.eval("historyNames"), "Feed, Feed")
         self.assertEqual(lua.eval("historyQuantity"), 11)
+
+    def test_history_keeps_each_purchase_in_one_delivery_session(self):
+        lua = load_lua("FarmShopPhone.lua")
+        lua.execute("""
+            FarmShopPhone.fulfillment = "delivery"
+            FarmShopPhone.orderSettled = true
+            FarmShopPhone.orderStoreName = "Test shop"
+            FarmShopPhone.orderToken = 9
+            FarmShopPhone.deliveryRate = 0.025
+            FarmShopPhone.deliveryMinCharge = 100
+            FarmShopPhone.deliveryMaxCharge = 5000
+            FarmShopPhone.getCurrentGameTime = function() return 2026, 12, 2, 15, 0 end
+            local raw = {
+                {items={{name="Feed", package="bag", count=10}}, purchaseAmount=250},
+                {items={{name="Feed", package="pallet", count=1}}, purchaseAmount=560},
+                {items={{name="Feed", package="bag", count=10}}, purchaseAmount=500}
+            }
+            local entries = FarmShopPhone:normalizePurchase(raw, {delivery=100, call=10})
+            entryCount = #entries
+            FarmShopPhone.purchaseHistory = {}
+            for _, entry in ipairs(entries) do
+                FarmShopPhone:addPurchaseHistoryEntry(entry)
+            end
+            first = FarmShopPhone.purchaseHistory[1]
+            second = FarmShopPhone.purchaseHistory[2]
+            third = FarmShopPhone.purchaseHistory[3]
+        """)
+
+        self.assertEqual(lua.eval("entryCount"), 3)
+        self.assertEqual(lua.eval("first.itemCount"), "10")
+        self.assertEqual(lua.eval("first.packageType"), "bag")
+        self.assertEqual(lua.eval("second.itemCount"), "1")
+        self.assertEqual(lua.eval("second.packageType"), "pallet")
+        self.assertEqual(lua.eval("third.itemCount"), "10")
+        self.assertEqual(lua.eval("third.packageType"), "bag")
+        self.assertEqual(lua.eval("first.purchaseAmount + second.purchaseAmount + third.purchaseAmount"), 1310)
+        self.assertEqual(lua.eval("first.deliveryFee + second.deliveryFee + third.deliveryFee"), 100)
+        self.assertEqual(lua.eval("first.callFee + second.callFee + third.callFee"), 10)
+        self.assertEqual(lua.eval("first.sessionOrderId"), 9)
+        self.assertEqual(lua.eval("second.sessionOrderId"), 9)
+        self.assertEqual(lua.eval("third.sessionOrderId"), 9)
+        self.assertFalse(lua.eval("first.deliveryContinuation"))
+        self.assertTrue(lua.eval("second.deliveryContinuation"))
+        self.assertTrue(lua.eval("third.deliveryContinuation"))
+        self.assertFalse(lua.eval("first.callContinuation"))
+        self.assertTrue(lua.eval("second.callContinuation"))
+        self.assertTrue(lua.eval("third.callContinuation"))
 
     def test_target_is_two_point_five_metres_ahead_of_player_gaze(self):
         lua = load_lua("FarmShopPhoneDelivery.lua")

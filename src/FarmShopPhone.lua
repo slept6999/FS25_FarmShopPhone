@@ -638,10 +638,9 @@ end
 
 --- Нормализует сырые загрузки заказа в PurchaseEntry - единственный контракт истории.
 -- Вход: rawLoads - снимки загрузок purchaseSnapshots; financeData - суммы комиссий.
--- Выход: массив PurchaseEntry (агрегировано по itemName); UI читает только purchaseHistory.
+-- Каждый snapshot соответствует покупке в открытом каталоге и остаётся отдельной строкой.
 function FarmShopPhone:normalizePurchase(rawLoads, financeData)
-    -- 1. Агрегируем товары по названию, сохраняя количества каждой упаковки.
-    local aggregated = {}
+    local entries = {}
     local stamps = { self:getCurrentGameTime() }
 
     for _, snap in ipairs(rawLoads or {}) do
@@ -649,50 +648,20 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
         local sourceItems = snap.items or {}
         local first = sourceItems[1] or {}
         local primaryName = snap.itemName or first.name or "unknown"
-        local priceAssigned = false
+        local grouped, groupOrder = {}, {}
 
         local function addItem(itemName, unit, quantity)
             if itemName == nil or itemName == "" then
                 itemName = primaryName
             end
-            local agg = aggregated[itemName]
-            if agg == nil then
-                agg = {
-                    itemName = itemName,
-                    quantity = 0,
-                    unit = unit,
-                    totalPrice = 0,
-                    storeName = self.orderStoreName or "",
-                    timestamp = stamps[1],
-                    purchaseAmount = 0,
-                    items = {},
-                    objectsCount = 0,
-                    time = snap.time or stamps
-                }
-                aggregated[itemName] = agg
-            end
-
-            agg.quantity = agg.quantity + quantity
-            agg.objectsCount = agg.objectsCount + quantity
-            local detail
-            for _, existing in ipairs(agg.items) do
-                if existing.package == unit then
-                    detail = existing
-                    break
-                end
-            end
+            local key = tostring(itemName) .. "\0" .. tostring(unit)
+            local detail = grouped[key]
             if detail == nil then
                 detail = { name = itemName, package = unit, count = 0 }
-                table.insert(agg.items, detail)
+                grouped[key] = detail
+                table.insert(groupOrder, key)
             end
             detail.count = detail.count + quantity
-
-            if itemName == primaryName and not priceAssigned then
-                local price = snap.purchaseAmount or 0
-                agg.totalPrice = agg.totalPrice + price
-                agg.purchaseAmount = agg.purchaseAmount + price
-                priceAssigned = true
-            end
         end
 
         if #sourceItems == 0 then
@@ -709,12 +678,25 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
                 addItem(item.name or primaryName, unit, quantity)
             end
         end
-    end
 
-    -- 2. Превращаем в массив entries
-    local entries = {}
-    for _, agg in pairs(aggregated) do
-        table.insert(entries, agg)
+        local items, quantity = {}, 0
+        for _, key in ipairs(groupOrder) do
+            local detail = grouped[key]
+            table.insert(items, detail)
+            quantity = quantity + detail.count
+        end
+        table.insert(entries, {
+            itemName = primaryName,
+            quantity = quantity,
+            unit = items[1] ~= nil and items[1].package or (snap.unit or "piece"),
+            totalPrice = snap.purchaseAmount or 0,
+            storeName = self.orderStoreName or "",
+            timestamp = snap.time or stamps,
+            purchaseAmount = snap.purchaseAmount or 0,
+            items = items,
+            objectsCount = quantity,
+            time = snap.time or stamps
+        })
     end
 
     -- 3. Минимальный тариф - один раз на сессию
@@ -1030,6 +1012,7 @@ function FarmShopPhone:savePurchaseHistory()
             setXMLInt(xmlFile, p .. "#deliveredQuantity", math.floor(tonumber(entry.deliveredQuantity) or 0))
             setXMLInt(xmlFile, p .. "#sessionOrderId", math.floor(tonumber(entry.sessionOrderId) or 0))
             setXMLInt(xmlFile, p .. "#callContinuation", entry.callContinuation and 1 or 0)
+            setXMLInt(xmlFile, p .. "#deliveryContinuation", entry.deliveryContinuation and 1 or 0)
         end
         saveXMLFile(xmlFile)
         delete(xmlFile)
@@ -1085,6 +1068,7 @@ function FarmShopPhone:loadPurchaseHistory()
             deliveredQuantity = getXMLInt(xmlFile, p .. "#deliveredQuantity") or 0,
             sessionOrderId = getXMLInt(xmlFile, p .. "#sessionOrderId") or 0,
             callContinuation = (getXMLInt(xmlFile, p .. "#callContinuation") or 0) == 1,
+            deliveryContinuation = (getXMLInt(xmlFile, p .. "#deliveryContinuation") or 0) == 1,
         })
         i = i + 1
     end
