@@ -834,11 +834,11 @@ function FarmShopPhone:getCurrentGameTime()
         end
         if year == nil or year < 1 then year = 1 end
 
-        -- FS25 currentPeriod is zero-based and starts in March (0=March,
-        -- 6=September). Convert to the calendar month used by history labels.
+        -- FS25 currentPeriod is one-based and starts in March (1=March,
+        -- 7=September). It advances once per month, regardless of daysPerPeriod.
         local period = tonumber(env.currentPeriod)
         local month = period ~= nil
-            and ((math.floor(period) + 2) % 12) + 1 or nil
+            and ((math.floor(period) + 1) % 12) + 1 or nil
         if month == nil and env.getMonth ~= nil then
             local ok, value = pcall(env.getMonth, env)
             if ok then month = tonumber(value) end
@@ -1091,20 +1091,41 @@ function FarmShopPhone:loadPurchaseHistory()
     end
     delete(xmlFile)
 
-    -- Undated rows were saved before the game calendar was read correctly.
-    -- Keep the older saved purchases in August and the three latest purchases
-    -- in September for existing savegames where all dates are zero.
+    -- Older saves may contain undated purchases. A prior calendar bug also
+    -- stored September purchases as October. Repair that known mixed legacy
+    -- batch by purchase order: all but the latest three are August, latest
+    -- three are September. This runs only when undated and next-month rows
+    -- coexist; the corrected dates are persisted on the next game save.
     local currentYear, currentMonth = self:getCurrentGameTime()
     local undated = {}
+    local nextMonth = currentMonth % 12 + 1
+    local nextMonthYear = currentMonth == 12 and currentYear + 1 or currentYear
+    local hasNextMonthRows = false
     for index, entry in ipairs(list) do
         if entry.month < 1 or entry.month > 12 then
             undated[#undated + 1] = index
         elseif entry.year < 1 then
             entry.year = currentYear
         end
+        if entry.month == nextMonth and entry.year == nextMonthYear then
+            hasNextMonthRows = true
+        end
     end
 
-    if #undated > 0 then
+    if #undated > 0 and hasNextMonthRows and #list >= 3 then
+        local previousMonth = (currentMonth + 10) % 12 + 1
+        local previousYear = currentMonth == 1 and currentYear - 1 or currentYear
+        for index, entry in ipairs(list) do
+            if index > #list - 3 then
+                entry.month = currentMonth
+                entry.year = currentYear
+            else
+                entry.month = previousMonth
+                entry.year = previousYear
+            end
+            if entry.day < 1 then entry.day = 1 end
+        end
+    elseif #undated > 0 then
         local legacyMonth = currentMonth
         local legacyYear = currentYear
         if currentMonth == 9 and #undated >= 3 then
