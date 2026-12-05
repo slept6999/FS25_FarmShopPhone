@@ -550,7 +550,11 @@ end
 function FarmShopPhone:abortOrder(reason)
     print("[FarmShopPhone][Order] Order cancelled: " .. tostring(reason))
     if FarmShopPhonePlacement ~= nil then
-        FarmShopPhonePlacement.restore()
+        if FarmShopPhonePlacement.restoreIfIdle() then
+            self.restoreTimer = 0
+        else
+            self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
+        end
     end
     self:resetOrderContext()
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.CANCELLED

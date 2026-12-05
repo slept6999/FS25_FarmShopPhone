@@ -192,6 +192,9 @@ function FarmShopPhone:openShop()
 
     self.catalogOpenedByUs = true
     self.orderActive = true
+    if self.fulfillment == "delivery" and store.kind == "palletBuying" then
+        self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
+    end
     if self.fulfillment == "delivery" then
         self:setOrderState(FarmShopPhone.ORDER_STATE.DELIVERY_PENDING)
     else
