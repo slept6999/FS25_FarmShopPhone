@@ -4,14 +4,8 @@ local function getText(name)
     return g_i18n:getText(name)
 end
 
-local DELIVERY_AREA_GAP = 2.5
-local DEFAULT_AREA_WIDTH = 4.9
-local DEFAULT_AREA_LENGTH = 4.9
-
---- Подготовить зону доставки по направлению камеры и позиции персонажа.
--- Ближайшая к персонажу длинная сторона находится в 2.5 м от него.
--- Поворот: getWorldRotation(cam) — поворот камеры.
--- Teleport: getWorldTranslation(cam) — позиция камеры.
+--- Подготовить точку доставки по готовой формуле StoreDeliveries.
+-- Сохраняется его боковой сдвиг -2.45 м; точка задаётся в 1.5 м перед камерой.
 function FarmShopPhone:prepareDeliveryTarget(store, size)
     size = size or { width = 2.0, height = 1.2, length = 2.4 }
     self.deliverySize = size
@@ -22,36 +16,11 @@ function FarmShopPhone:prepareDeliveryTarget(store, size)
         return false
     end
 
-    -- Keep the player outside the area, 2.5 m from its near edge, and centered
-    -- across the long side. The long side is aligned across the camera heading.
-    local storePlace = g_currentMission.storeSpawnPlaces ~= nil
-        and g_currentMission.storeSpawnPlaces[1] or nil
-    local width = storePlace ~= nil and tonumber(storePlace.width) or nil
-    local length = storePlace ~= nil and tonumber(storePlace.length) or nil
-    if width == nil or width <= 0 then width = DEFAULT_AREA_WIDTH end
-    if length == nil or length <= 0 then length = DEFAULT_AREA_LENGTH end
-    local dx, _, dz = localDirectionToWorld(cam, 0, 0, 1)
-    local directionLength = math.sqrt(dx * dx + dz * dz)
-    if directionLength <= 0 then
-        return false
-    end
-    dx, dz = dx / directionLength, dz / directionLength
-    local playerNode = g_localPlayer ~= nil and g_localPlayer.rootNode or nil
-    local playerX, playerY, playerZ
-    if playerNode ~= nil then
-        playerX, playerY, playerZ = getWorldTranslation(playerNode)
-    else
-        playerX, playerY, playerZ = getWorldTranslation(cam)
-    end
-
-    -- Pallet/store area width follows the long side (camera-right axis).
-    -- Its near edge is ahead of the player, so the player's projection falls
-    -- at the middle of that long edge while remaining outside the rectangle.
-    local dirX, dirZ = dz, -dx
-    local x = playerX - dirX * width * 0.5 - dx * (DELIVERY_AREA_GAP + length)
-    local z = playerZ - dirZ * width * 0.5 - dz * (DELIVERY_AREA_GAP + length)
-    local y = playerY
+    -- This is StoreDeliveries' position formula, with only its forward
+    -- distance reduced from 10 m to 1.5 m for automatic nearby delivery.
+    local x, y, z = localToWorld(cam, -2.45, 0, -1.5)
     y = getTerrainHeightAtWorldPos(terrainRootNode, x, y, z)
+    local dx, _, dz = localDirectionToWorld(cam, 0, 0, 1)
 
     local rx, ry, rz = getWorldRotation(cam)
     local tX, tY, tZ = getWorldTranslation(cam)
@@ -59,7 +28,7 @@ function FarmShopPhone:prepareDeliveryTarget(store, size)
     self.deliveryTarget = {
         x, y, z,
         rx, ry, rz,
-        dirX, 0, dirZ,
+        dz, 0, -dx,   -- как в StoreDeliveries
         dx, 0, dz,    -- dirPerpX, dirPerpY, dirPerpZ
         tX, tY, tZ    -- teleportX, teleportY, teleportZ
     }
