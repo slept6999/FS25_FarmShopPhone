@@ -5,6 +5,18 @@ FarmShopPhonePlacement = {}
 local savedPalletSpawnAreas = {}
 local activeKind = nil
 
+local function getPlayerOffsetText(target)
+    if type(target[1]) ~= "number" or type(target[3]) ~= "number"
+            or type(target[13]) ~= "number" or type(target[14]) ~= "number"
+            or type(target[15]) ~= "number" then
+        return ""
+    end
+    local dx = target[1] - target[13]
+    local dz = target[3] - target[15]
+    return string.format(" player=(%.1f, %.1f, %.1f) offset=%.1fm",
+        target[13], target[14], target[15], math.sqrt(dx * dx + dz * dz))
+end
+
 local function makeDeliverySpawnPlace(sourcePlace, target)
     if type(sourcePlace) ~= "table" then
         return nil
@@ -118,8 +130,9 @@ function FarmShopPhonePlacement.apply(store, target)
         FarmShopPhone.patchedSpawners[spawner] = true
         activeKind = kind
         print(string.format(
-            "[FarmShopPhone][Placement] Store delivery area routed to PalletSpawner: places=%d fillTypes=%d target=(%.1f, %.1f, %.1f)",
-            #deliveryPlaces, fillTypeCount, target[1], target[2], target[3]))
+            "[FarmShopPhone][Placement] Store delivery area routed to PalletSpawner: places=%d fillTypes=%d target=(%.1f, %.1f, %.1f)%s",
+            #deliveryPlaces, fillTypeCount, target[1], target[2], target[3],
+            getPlayerOffsetText(target)))
         return true, nil
     end
 
@@ -135,7 +148,7 @@ function FarmShopPhonePlacement.apply(store, target)
     place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
     place.teleportX, place.teleportY, place.teleportZ = target[13], target[14], target[15]
     activeKind = kind
-    print(string.format("[FarmShopPhone][Placement] Store spawn location set: at X=%.1f Y=%.1f Z=%.1f",
-        target[1], target[2], target[3]))
+    print(string.format("[FarmShopPhone][Placement] Store spawn location set: target=(%.1f, %.1f, %.1f)%s",
+        target[1], target[2], target[3], getPlayerOffsetText(target)))
     return true, nil
 end
