@@ -489,9 +489,7 @@ function FarmShopPhone:openPhone()
     if self.phoneOpen then
         self.phoneOpen = false
         if not self.orderActive and FarmShopPhonePlacement ~= nil then
-            if FarmShopPhonePlacement.restoreIfIdle() then
-                self.restoreTimer = 0
-            end
+            FarmShopPhonePlacement.restoreIfIdle()
         end
         -- Разблокируем движение при закрытии телефона
         if g_localPlayer ~= nil then
@@ -503,10 +501,9 @@ function FarmShopPhone:openPhone()
 
     if FarmShopPhonePlacement ~= nil then
         if not FarmShopPhonePlacement.restoreIfIdle() then
-            print("[FarmShopPhone][UI] Phone cannot open while pallet spawning is still active.")
+            print("[FarmShopPhone][UI] Phone cannot open while the previous order is still loading.")
             return
         end
-        self.restoreTimer = 0
     end
 
     -- Каждый раз при открытии телефона сбрасываем способ получения на "Самовывоз".
@@ -553,11 +550,7 @@ end
 function FarmShopPhone:abortOrder(reason)
     print("[FarmShopPhone][Order] Order cancelled: " .. tostring(reason))
     if FarmShopPhonePlacement ~= nil then
-        if FarmShopPhonePlacement.restoreIfIdle() then
-            self.restoreTimer = 0
-        else
-            self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
-        end
+        FarmShopPhonePlacement.restore()
     end
     self:resetOrderContext()
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.CANCELLED

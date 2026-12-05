@@ -123,8 +123,8 @@ function FarmShopPhone:getInteractiveElements()
         enabled = hasStore,
         action = function(self)
             self.fulfillment = "pickup"
-            if FarmShopPhonePlacement ~= nil and FarmShopPhonePlacement.restoreIfIdle() then
-                self.restoreTimer = 0
+            if FarmShopPhonePlacement ~= nil then
+                FarmShopPhonePlacement.restoreIfIdle()
             end
             self:setOrderState(FarmShopPhone.ORDER_STATE.FULFILLMENT_SELECTED)
         end

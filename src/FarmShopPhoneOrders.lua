@@ -5,8 +5,6 @@ local function getText(name)
     return g_i18n:getText(name)
 end
 
-FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS = 1500
-
 --- Устанавливает перехват статистики финансов для начисления платы за доставку.
 function FarmShopPhone:installFinanceHook()
     if self.financeHookInstalled or FarmStats == nil or FarmStats.changeFinanceStats == nil then
@@ -429,10 +427,6 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
 
     if self.fulfillment == "delivery" then
         FarmShopPhone.pendingDelivery = true
-        if FarmShopPhonePlacement ~= nil
-                and FarmShopPhonePlacement.getKind() == "palletBuying" then
-            self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
-        end
     end
 end
 
@@ -699,32 +693,6 @@ function FarmShopPhone:refreshDeliveryPlacement()
     return true
 end
 
-function FarmShopPhone:processPalletSpawnRestore(dt)
-    if self.restoreTimer == nil or self.restoreTimer <= 0 then
-        return
-    end
-
-    if self.orderActive and g_gui ~= nil and g_gui.getIsGuiVisible ~= nil
-            and g_gui:getIsGuiVisible() then
-        return
-    end
-
-    if (self.pendingLoadCount or 0) > 0
-            or (FarmShopPhonePlacement ~= nil
-                and FarmShopPhonePlacement.hasPendingPalletSpawns()) then
-        self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
-        return
-    end
-
-    self.restoreTimer = self.restoreTimer - dt
-    if self.restoreTimer <= 0 then
-        self.restoreTimer = 0
-        if FarmShopPhonePlacement ~= nil then
-            FarmShopPhonePlacement.restore()
-        end
-    end
-end
-
 function FarmShopPhone:update(dt)
     -- Блокировщик проверяет, закрылся ли ShopMenu минуя changeScreen.
     if FarmShopPhoneInputBlocker ~= nil and FarmShopPhoneInputBlocker.update ~= nil then
@@ -853,7 +821,6 @@ function FarmShopPhone:update(dt)
         self.storeAvailabilityTimer = 0
     end
 
-    self:processPalletSpawnRestore(dt)
 end
 
 function FarmShopPhone:draw()

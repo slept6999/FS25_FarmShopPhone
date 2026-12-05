@@ -67,7 +67,6 @@ end
 --- Очищает временное состояние при выгрузке миссии.
 function FarmShopPhone:cleanupDeliveryContext()
     self:resetOrderContext()
-    self.restoreTimer = 0
     if FarmShopPhonePlacement ~= nil then
         FarmShopPhonePlacement.restore()
     end
