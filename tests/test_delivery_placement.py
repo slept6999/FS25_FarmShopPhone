@@ -294,7 +294,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
         self.assertAlmostEqual(lua.eval("secondX"), 127.55)
         self.assertEqual(lua.eval("secondStoreX"), 50)
 
-    def test_pallet_shop_translates_native_spawn_areas_without_changing_their_layout(self):
+    def test_pallet_shop_uses_the_native_store_delivery_area(self):
         lua = load_lua(
             "FarmShopPhoneDelivery.lua",
             "FarmShopPhonePlacement.lua",
@@ -387,9 +387,10 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
             sourceAreasUnchanged = first.startX == -130 and second.startX == -133
                 and third.startX == -130 and milkSecond.startX == -133
                 and originalMilkPlaces[1] == first and originalFeedPlaces[1] == third
-            relativeLayoutPreserved = deliveryPlaces[2].startX - deliveryPlaces[1].startX == -3
-                and milkPlaces[2].startX - milkPlaces[1].startX == -3
-                and feedPlaces[1].startZ - deliveryPlaces[1].startZ == 4
+            sharedDeliveryGeometry = #deliveryPlaces == 1
+                and milkPlaces[1].startX == deliveryPlaces[1].startX
+                and feedPlaces[1].startX == deliveryPlaces[1].startX
+                and deliveryPlaces[1].startX == 97.55
             originalAreasUnchanged = first.startX == -130 and second.startX == -133
                 and third.startX == -130 and milkSecond.startX == -133
             sharedStoreX = sharedStorePlace.startX
@@ -398,14 +399,16 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
 
         self.assertTrue(lua.eval("opened"))
         self.assertEqual((lua.eval("sharedStoreX"), lua.eval("sharedStoreZ")), (-1, -3))
-        self.assertEqual(lua.eval("gridCount"), 2)
-        self.assertEqual((lua.eval("baseAreaWidth"), lua.eval("baseAreaLength")), (10, 7))
-        self.assertEqual((lua.eval("milkAreaWidth"), lua.eval("milkAreaLength")), (10, 7))
-        self.assertEqual((lua.eval("feedAreaWidth"), lua.eval("feedAreaLength")), (10, 7))
-        self.assertEqual((lua.eval("areaDirX"), lua.eval("areaDirZ")), (1, 0))
-        self.assertEqual((lua.eval("areaPerpX"), lua.eval("areaPerpZ")), (0, 1))
+        self.assertEqual(lua.eval("gridCount"), 1)
+        self.assertEqual((lua.eval("baseAreaWidth"), lua.eval("baseAreaLength")), (8, 6))
+        self.assertEqual((lua.eval("milkAreaWidth"), lua.eval("milkAreaLength")), (8, 6))
+        self.assertEqual((lua.eval("feedAreaWidth"), lua.eval("feedAreaLength")), (8, 6))
+        self.assertAlmostEqual(lua.eval("areaDirX"), 0.8)
+        self.assertAlmostEqual(lua.eval("areaDirZ"), -0.6)
+        self.assertAlmostEqual(lua.eval("areaPerpX"), 0.6)
+        self.assertAlmostEqual(lua.eval("areaPerpZ"), 0.8)
         self.assertTrue(lua.eval("separateFillTypeLists"))
-        self.assertTrue(lua.eval("relativeLayoutPreserved"))
+        self.assertTrue(lua.eval("sharedDeliveryGeometry"))
         self.assertTrue(lua.eval("sourceAreasUnchanged"))
 
     def test_vehicle_store_uses_global_spawn_place_without_touching_pallet_spawner(self):
@@ -441,7 +444,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
         self.assertTrue(lua.eval("dimensionsPreserved"))
         self.assertEqual((lua.eval("palletX"), lua.eval("palletZ")), (-130, 11))
 
-    def test_pallet_store_translates_its_native_spawn_area_only(self):
+    def test_pallet_store_uses_store_delivery_geometry_without_mutating_sources(self):
         lua = load_lua("FarmShopPhonePlacement.lua")
         lua.execute("""
             FarmShopPhone = {}
@@ -472,7 +475,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
         self.assertTrue(lua.eval("sharedStoreUntouched"))
         self.assertTrue(lua.eval("sourcePlaceUntouched"))
 
-    def test_pallet_delivery_never_replaces_native_spawn_lists(self):
+    def test_pallet_delivery_restores_native_lists_after_area_redirect(self):
         lua = load_lua("FarmShopPhonePlacement.lua")
         lua.execute("""
             FarmShopPhone = {}
@@ -503,6 +506,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
             redirected = spawner.spawnPlaces ~= originalSpawnPlaces
                 and spawner.fillTypeToSpawnPlaces.MILK ~= originalMilkPlaces
             spawner.spawnQueue[1] = {}
+            pending = FarmShopPhonePlacement.hasPendingPalletSpawns()
             FarmShopPhonePlacement.restore()
             restoredLists = spawner.spawnPlaces == originalSpawnPlaces
                 and spawner.fillTypeToSpawnPlaces.MILK == originalMilkPlaces

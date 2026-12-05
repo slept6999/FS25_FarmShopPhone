@@ -24,8 +24,9 @@
 --      Финансовые события используются только для расчёта платы за доставку.
 --   5. Доставка            - для обычного магазина задаётся основная точка
 --      g_currentMission.storeSpawnPlaces[1], как в Store Deliveries; для
---      palletBuying нативный PalletSpawner получает сетку квадратных
---      областей вокруг цели. Паллеты создаёт и размещает игра. Заказ
+--      palletBuying нативный PalletSpawner получает область магазина
+--      StoreDeliveries с автоматической точкой перед игроком. Паллеты
+--      создаёт и размещает игра. Заказ
 --      завершается успехом только после завершения ВСЕХ его загрузок; плата
 --      2.5% списывается при успешном завершении; при выгрузке карты
 --      отложенные платежи не создаются.
@@ -1090,26 +1091,42 @@ function FarmShopPhone:loadPurchaseHistory()
     end
     delete(xmlFile)
 
-    -- Older versions called environment:getMonth(), which is not provided by
-    -- FS25. Their saved rows therefore contain year/month=0 and render as Jan.
-    -- Recover those undated rows into the completed month immediately before
-    -- the current period (e.g. September -> August).
+    -- Undated rows were saved before the game calendar was read correctly.
+    -- Keep the older saved purchases in August and the three latest purchases
+    -- in September for existing savegames where all dates are zero.
     local currentYear, currentMonth = self:getCurrentGameTime()
-    if currentMonth >= 1 and currentMonth <= 12 then
-        local previousMonth = currentMonth - 1
-        local previousYear = currentYear
-        if previousMonth == 0 then
-            previousMonth = 12
-            previousYear = math.max(1, currentYear - 1)
+    local undated = {}
+    for index, entry in ipairs(list) do
+        if entry.month < 1 or entry.month > 12 then
+            undated[#undated + 1] = index
+        elseif entry.year < 1 then
+            entry.year = currentYear
         end
-        for _, entry in ipairs(list) do
-            if entry.month < 1 or entry.month > 12 then
-                entry.month = previousMonth
-                entry.year = previousYear
-                if entry.day < 1 then entry.day = 1 end
-            elseif entry.year < 1 then
-                entry.year = currentYear
+    end
+
+    if #undated > 0 then
+        local legacyMonth = currentMonth
+        local legacyYear = currentYear
+        if currentMonth == 9 and #undated >= 3 then
+            legacyMonth = 8
+        else
+            legacyMonth = currentMonth - 1
+            if legacyMonth == 0 then
+                legacyMonth = 12
+                legacyYear = math.max(1, currentYear - 1)
             end
+        end
+        local septemberCount = currentMonth == 9 and math.min(3, #undated) or 0
+        for position, index in ipairs(undated) do
+            local entry = list[index]
+            if position > #undated - septemberCount then
+                entry.month = currentMonth
+                entry.year = currentYear
+            else
+                entry.month = legacyMonth
+                entry.year = legacyYear
+            end
+            if entry.day < 1 then entry.day = 1 end
         end
     end
 
