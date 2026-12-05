@@ -30,9 +30,6 @@ function FarmShopPhone:prepareDeliveryTarget(store, size)
     local length = storePlace ~= nil and tonumber(storePlace.length) or nil
     if width == nil or width <= 0 then width = DEFAULT_AREA_WIDTH end
     if length == nil or length <= 0 then length = DEFAULT_AREA_LENGTH end
-    local areaWidth = math.max(width, length)
-    local areaLength = math.min(width, length)
-
     local dx, _, dz = localDirectionToWorld(cam, 0, 0, 1)
     local directionLength = math.sqrt(dx * dx + dz * dz)
     if directionLength <= 0 then
@@ -51,8 +48,8 @@ function FarmShopPhone:prepareDeliveryTarget(store, size)
     -- Its near edge is ahead of the player, so the player's projection falls
     -- at the middle of that long edge while remaining outside the rectangle.
     local dirX, dirZ = dz, -dx
-    local x = playerX - dirX * areaWidth * 0.5 - dx * (DELIVERY_AREA_GAP + areaLength)
-    local z = playerZ - dirZ * areaWidth * 0.5 - dz * (DELIVERY_AREA_GAP + areaLength)
+    local x = playerX - dirX * width * 0.5 - dx * (DELIVERY_AREA_GAP + length)
+    local z = playerZ - dirZ * width * 0.5 - dz * (DELIVERY_AREA_GAP + length)
     local y = playerY
     y = getTerrainHeightAtWorldPos(terrainRootNode, x, y, z)
 
@@ -64,8 +61,7 @@ function FarmShopPhone:prepareDeliveryTarget(store, size)
         rx, ry, rz,
         dirX, 0, dirZ,
         dx, 0, dz,    -- dirPerpX, dirPerpY, dirPerpZ
-        tX, tY, tZ,   -- teleportX, teleportY, teleportZ
-        areaWidth, areaLength
+        tX, tY, tZ    -- teleportX, teleportY, teleportZ
     }
 
     return true

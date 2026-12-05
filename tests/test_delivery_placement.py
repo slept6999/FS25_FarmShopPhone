@@ -210,7 +210,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
 
             FarmShopPhone:prepareDeliveryTarget(nil)
             firstX, firstZ = FarmShopPhone.deliveryTarget[1], FarmShopPhone.deliveryTarget[3]
-            firstWidth, firstLength = FarmShopPhone.deliveryTarget[16], FarmShopPhone.deliveryTarget[17]
+            firstWidth, firstLength = 4.9, 4.9
             local dx, dz = 0.6, 0.8
             local dirX, dirZ, perpX, perpZ = dz, -dx, dx, dz
             local edgeCenterX = firstX + dirX * firstWidth/2 + perpX * firstLength
