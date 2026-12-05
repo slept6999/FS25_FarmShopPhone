@@ -50,6 +50,43 @@ local function expectedLoadQuantity(loadData)
     return 1
 end
 
+--- Re-resolve ordinary shop delivery loads against the temporary nearby area.
+-- PalletSpawner loads already use their native spawn queue and must stay there.
+local function applyDeliveryLoadingPlace(loadData)
+    local params = loadData ~= nil and loadData.customParameters or nil
+    if params ~= nil and params.spawnEmpty == true then
+        return true
+    end
+    local filename = loadData ~= nil and loadData.storeItem ~= nil
+        and tostring(loadData.storeItem.xmlFilename or "") or ""
+    if string.lower(filename):match("_mip%.xml$") ~= nil then
+        return true
+    end
+
+    local mission = g_currentMission
+    if loadData == nil or loadData.setLoadingPlace == nil or mission == nil
+            or mission.storeSpawnPlaces == nil or mission.usedStorePlaces == nil then
+        print("[FarmShopPhone][Placement] WARNING: cannot re-resolve standard delivery loading place.")
+        return false
+    end
+
+    local ok, placed = pcall(loadData.setLoadingPlace, loadData,
+        mission.storeSpawnPlaces, mission.usedStorePlaces)
+    if not ok or not placed then
+        print(string.format("[FarmShopPhone][Placement] WARNING: standard loading place rejected for %s (%s).",
+            filename, tostring(ok and "no free place" or placed)))
+        return false
+    end
+
+    local position = loadData.position
+    if type(position) == "table" then
+        print(string.format("[FarmShopPhone][Placement] Standard load positioned: file=%s target=(%.1f, %.1f, %.1f)",
+            filename, tonumber(position[1]) or 0, tonumber(position[2]) or 0,
+            tonumber(position[3]) or 0))
+    end
+    return true
+end
+
 --- Регистрирует операцию загрузки объекта, запущенную внутри текущего заказа.
 function FarmShopPhone:registerPendingLoad(loadData)
     if loadData == nil then
@@ -138,6 +175,10 @@ function FarmShopPhone:installPurchaseHooks()
             if FarmShopPhone.orderActive and not FarmShopPhone.orderSettled then
                 FarmShopPhone:registerPendingLoad(loadData)
                 belongsToOrder = true
+            end
+
+            if belongsToOrder and FarmShopPhone.fulfillment == "delivery" then
+                applyDeliveryLoadingPlace(loadData)
             end
 
             local wrapped = function(cbTarget, objects, loadingState, cbArgs)
@@ -301,6 +342,14 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     for _, object in ipairs(objects) do
         if object ~= nil then
             count = count + 1
+            if self.fulfillment == "delivery" and object.rootNode ~= nil then
+                local positionOk, x, y, z = pcall(getWorldTranslation, object.rootNode)
+                if positionOk then
+                    print(string.format(
+                        "[FarmShopPhone][Placement] Created delivery object: file=%s pos=(%.1f, %.1f, %.1f)",
+                        tostring(sourceFile), x, y, z))
+                end
+            end
             -- Попытка получить имя/тип купленного объекта для истории.
             local itemName = nil
             if object.getName ~= nil then
