@@ -18,6 +18,7 @@ local function makeDeliverySpawnPlace(sourcePlace, target)
     place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
     place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
     place.teleportX, place.teleportY, place.teleportZ = target[13], target[14], target[15]
+    place.width, place.length = target[16], target[17]
     return place
 end
 
@@ -134,6 +135,8 @@ function FarmShopPhonePlacement.apply(store, target)
     place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
     place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
     place.teleportX, place.teleportY, place.teleportZ = target[13], target[14], target[15]
+    if target[16] ~= nil then place.width = target[16] end
+    if target[17] ~= nil then place.length = target[17] end
     activeKind = kind
     print(string.format("[FarmShopPhone][Placement] Store spawn location set: at X=%.1f Y=%.1f Z=%.1f",
         target[1], target[2], target[3]))

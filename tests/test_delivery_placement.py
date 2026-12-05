@@ -184,7 +184,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
         self.assertTrue(lua.eval("second.callContinuation"))
         self.assertTrue(lua.eval("third.callContinuation"))
 
-    def test_target_matches_store_deliveries_camera_offset(self):
+    def test_target_keeps_player_outside_area_near_middle_of_long_edge(self):
         lua = load_lua("FarmShopPhoneDelivery.lua")
         lua.execute("""
             cameraX, cameraY, cameraZ = 100, 70, 200
@@ -210,6 +210,14 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
 
             FarmShopPhone:prepareDeliveryTarget(nil)
             firstX, firstZ = FarmShopPhone.deliveryTarget[1], FarmShopPhone.deliveryTarget[3]
+            firstWidth, firstLength = FarmShopPhone.deliveryTarget[16], FarmShopPhone.deliveryTarget[17]
+            local dx, dz = 0.6, 0.8
+            local dirX, dirZ, perpX, perpZ = dz, -dx, dx, dz
+            local edgeCenterX = firstX + dirX * firstWidth/2 + perpX * firstLength
+            local edgeCenterZ = firstZ + dirZ * firstWidth/2 + perpZ * firstLength
+            firstEdgeGap = math.sqrt((playerX-edgeCenterX)^2 + (playerZ-edgeCenterZ)^2)
+            firstCenteredAcrossLongEdge = math.abs(
+                (playerX-firstX)*dirX + (playerZ-firstZ)*dirZ - firstWidth/2) < 0.001
             firstSampledY = sampledY
             cameraX, cameraY, cameraZ = 130, 80, 240
             playerX, playerY, playerZ = 130, 80, 240
@@ -218,11 +226,13 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
             secondSampledY = sampledY
         """)
 
-        self.assertAlmostEqual(lua.eval("firstX"), 97.55)
-        self.assertAlmostEqual(lua.eval("firstZ"), 190)
+        self.assertAlmostEqual(lua.eval("firstX"), 93.6)
+        self.assertAlmostEqual(lua.eval("firstZ"), 195.55)
+        self.assertAlmostEqual(lua.eval("firstEdgeGap"), 2.5)
+        self.assertTrue(lua.eval("firstCenteredAcrossLongEdge"))
         self.assertEqual(lua.eval("firstSampledY"), 70)
-        self.assertAlmostEqual(lua.eval("secondX"), 127.55)
-        self.assertAlmostEqual(lua.eval("secondZ"), 230)
+        self.assertAlmostEqual(lua.eval("secondX"), 123.6)
+        self.assertAlmostEqual(lua.eval("secondZ"), 235.55)
         self.assertEqual(lua.eval("secondSampledY"), 80)
 
     def test_selecting_delivery_and_opening_shop_apply_latest_player_position(self):
@@ -289,9 +299,9 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
         self.assertTrue(lua.eval("selectedDelivery"))
         self.assertTrue(lua.eval("firstOpened"))
         self.assertTrue(lua.eval("secondOpened"))
-        self.assertAlmostEqual(lua.eval("selectedX"), 97.55)
-        self.assertAlmostEqual(lua.eval("firstX"), 97.55)
-        self.assertAlmostEqual(lua.eval("secondX"), 127.55)
+        self.assertAlmostEqual(lua.eval("selectedX"), 93.6)
+        self.assertAlmostEqual(lua.eval("firstX"), 93.6)
+        self.assertAlmostEqual(lua.eval("secondX"), 123.6)
         self.assertEqual(lua.eval("secondStoreX"), 50)
 
     def test_pallet_shop_uses_the_native_store_delivery_area(self):
@@ -390,7 +400,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
             sharedDeliveryGeometry = #deliveryPlaces == 1
                 and milkPlaces[1].startX == deliveryPlaces[1].startX
                 and feedPlaces[1].startX == deliveryPlaces[1].startX
-                and deliveryPlaces[1].startX == 97.55
+                and deliveryPlaces[1].startX == 91.7
             originalAreasUnchanged = first.startX == -130 and second.startX == -133
                 and third.startX == -130 and milkSecond.startX == -133
             sharedStoreX = sharedStorePlace.startX
