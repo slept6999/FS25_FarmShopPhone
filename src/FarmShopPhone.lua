@@ -829,14 +829,35 @@ end
 function FarmShopPhone:getCurrentGameTime()
     local env = g_currentMission ~= nil and g_currentMission.environment or nil
     if env ~= nil then
-        local year = env.getYear ~= nil and env:getYear() or 0
-        local month = env.getMonth ~= nil and env:getMonth() or 0
-        local day = env.getDay ~= nil and env:getDay() or 0
-        local hour = env.getHour ~= nil and env:getHour() or 0
-        local minute = env.getMinute ~= nil and env:getMinute() or 0
+        local year = tonumber(env.currentYear or env.year)
+        if year == nil and env.getYear ~= nil then
+            local ok, value = pcall(env.getYear, env)
+            if ok then year = tonumber(value) end
+        end
+        if year == nil or year < 1 then year = 1 end
+
+        -- FS25 currentPeriod is zero-based and starts in March (0=March,
+        -- 6=September). Convert to the calendar month used by history labels.
+        local period = tonumber(env.currentPeriod)
+        local month = period ~= nil
+            and ((math.floor(period) + 2) % 12) + 1 or nil
+        if month == nil and env.getMonth ~= nil then
+            local ok, value = pcall(env.getMonth, env)
+            if ok then month = tonumber(value) end
+        end
+        month = month or 1
+
+        local day = tonumber(env.currentDayInPeriod or env.dayInPeriod)
+        if day == nil and env.getDay ~= nil then
+            local ok, value = pcall(env.getDay, env)
+            if ok then day = tonumber(value) end
+        end
+        day = day or 1
+        local hour = tonumber(env.currentHour or env.hour) or 0
+        local minute = tonumber(env.currentMinute or env.minute) or 0
         return year, month, day, hour, minute
     end
-    return 0, 0, 0, 0, 0
+    return 1, 1, 1, 0, 0
 end
 
 --- Устанавливает хук сохранения игры: история пишется на диск ТОЛЬКО при Save Game.
@@ -1071,6 +1092,30 @@ function FarmShopPhone:loadPurchaseHistory()
         i = i + 1
     end
     delete(xmlFile)
+
+    -- Older versions called environment:getMonth(), which is not provided by
+    -- FS25. Their saved rows therefore contain year/month=0 and render as Jan.
+    -- Recover those undated rows into the completed month immediately before
+    -- the current period (e.g. September -> August).
+    local currentYear, currentMonth = self:getCurrentGameTime()
+    if currentMonth >= 1 and currentMonth <= 12 then
+        local previousMonth = currentMonth - 1
+        local previousYear = currentYear
+        if previousMonth == 0 then
+            previousMonth = 12
+            previousYear = math.max(1, currentYear - 1)
+        end
+        for _, entry in ipairs(list) do
+            if entry.month < 1 or entry.month > 12 then
+                entry.month = previousMonth
+                entry.year = previousYear
+                if entry.day < 1 then entry.day = 1 end
+            elseif entry.year < 1 then
+                entry.year = currentYear
+            end
+        end
+    end
+
     self.purchaseHistory = list
     return #list > 0
 end

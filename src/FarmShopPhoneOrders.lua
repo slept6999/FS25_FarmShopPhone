@@ -320,6 +320,9 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
             end
             if itemName ~= nil and (quantity == nil or not itemAdded) then
                                 local package = detectPackageFromText(sourceFile)
+                                if palletSpawnerLoad then
+                                    package = "pallet"
+                                end
                                 if package == "piece" then
                                     package = detectPackageType(object)
                                 end

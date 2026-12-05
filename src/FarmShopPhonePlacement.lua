@@ -4,72 +4,64 @@ FarmShopPhonePlacement = {}
 
 local savedPalletSpawnAreas = {}
 local activeKind = nil
-local palletGridSize = 5
-local palletGridCellSize = 2.5
+local palletDeliveryAreaSize = 10
 
-local function createPalletGrid(basePlace, target)
+local function copyPalletSpawnPlace(basePlace, target)
     if type(basePlace) ~= "table" then
         return nil
     end
 
-    local dirX = target[7] or basePlace.dirX
-    local dirZ = target[9] or basePlace.dirZ
-    local perpX = target[10] or basePlace.dirPerpX
-    local perpZ = target[12] or basePlace.dirPerpZ
-    if type(dirX) ~= "number" or type(dirZ) ~= "number"
-            or type(perpX) ~= "number" or type(perpZ) ~= "number" then
+    local place = {}
+    for field, value in pairs(basePlace) do
+        place[field] = value
+    end
+
+    local targetDirX, targetDirZ = tonumber(target[7]), tonumber(target[9])
+    local targetPerpX, targetPerpZ = tonumber(target[10]), tonumber(target[12])
+    if targetDirX == nil or targetDirZ == nil
+            or targetPerpX == nil or targetPerpZ == nil then
         return nil
     end
 
-    local directionLength = math.sqrt(dirX * dirX + dirZ * dirZ)
-    local perpendicularLength = math.sqrt(perpX * perpX + perpZ * perpZ)
-    if directionLength == 0 or perpendicularLength == 0 then
+    -- The native spawner accepts candidate rectangles. A single square lets
+    -- PlacementManager pack successive pallets together instead of scattering
+    -- them over the station's multiple areas.
+    local targetDirLength = math.sqrt(targetDirX * targetDirX + targetDirZ * targetDirZ)
+    local targetPerpLength = math.sqrt(targetPerpX * targetPerpX + targetPerpZ * targetPerpZ)
+    if targetDirLength == 0 or targetPerpLength == 0 then
         return nil
     end
-    dirX, dirZ = dirX / directionLength, dirZ / directionLength
-    perpX, perpZ = perpX / perpendicularLength, perpZ / perpendicularLength
+    targetDirX, targetDirZ = targetDirX / targetDirLength, targetDirZ / targetDirLength
+    targetPerpX, targetPerpZ = targetPerpX / targetPerpLength, targetPerpZ / targetPerpLength
+    local halfSize = palletDeliveryAreaSize * 0.5
+    place.startX = target[1] - halfSize * (targetDirX + targetPerpX)
+    place.startY = target[2]
+    place.startZ = target[3] - halfSize * (targetDirZ + targetPerpZ)
+    place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
+    place.dirX, place.dirY, place.dirZ = targetDirX, target[8], targetDirZ
+    place.dirPerpX, place.dirPerpY, place.dirPerpZ = targetPerpX, target[11], targetPerpZ
+    place.width = palletDeliveryAreaSize
+    place.length = palletDeliveryAreaSize
 
-    local places = {}
-    local halfGrid = (palletGridSize - 1) / 2
-    for ring = 0, halfGrid do
-        for row = -ring, ring do
-            for column = -ring, ring do
-                if math.max(math.abs(row), math.abs(column)) == ring then
-                    local place = {}
-                    for field, value in pairs(basePlace) do
-                        place[field] = value
-                    end
+    -- Some pallet spawners use x/y/z aliases instead of startX/startY/startZ.
+    if place.x ~= nil then place.x = place.startX end
+    if place.y ~= nil then place.y = place.startY end
+    if place.z ~= nil then place.z = place.startZ end
 
-                    local offsetX = column * palletGridCellSize * dirX
-                        + row * palletGridCellSize * perpX
-                    local offsetZ = column * palletGridCellSize * dirZ
-                        + row * palletGridCellSize * perpZ
-                    place.startX = target[1] + offsetX
-                        - palletGridCellSize * 0.5 * (dirX + perpX)
-                    place.startY = target[2]
-                    place.startZ = target[3] + offsetZ
-                        - palletGridCellSize * 0.5 * (dirZ + perpZ)
-                    place.rotX = target[4] or basePlace.rotX
-                    place.rotY = target[5] or basePlace.rotY
-                    place.rotZ = target[6] or basePlace.rotZ
-                    place.dirX = dirX
-                    place.dirY = target[8] or basePlace.dirY or 0
-                    place.dirZ = dirZ
-                    place.dirPerpX = perpX
-                    place.dirPerpY = target[11] or basePlace.dirPerpY or 0
-                    place.dirPerpZ = perpZ
-                    place.width = palletGridCellSize
-                    place.length = palletGridCellSize
-                    if place.x ~= nil then place.x = place.startX end
-                    if place.y ~= nil then place.y = place.startY end
-                    if place.z ~= nil then place.z = place.startZ end
-                    places[#places + 1] = place
-                end
-            end
-        end
+    return place
+end
+
+local function redirectSpawnPlaceList(sourcePlaces, target)
+    if type(sourcePlaces) ~= "table" then
+        return nil
     end
 
-    return places
+    local basePlace = sourcePlaces[1]
+    if basePlace == nil then
+        return nil
+    end
+    local place = copyPalletSpawnPlace(basePlace, target)
+    return place ~= nil and { place } or nil
 end
 
 function FarmShopPhonePlacement.restore()
@@ -133,20 +125,25 @@ function FarmShopPhonePlacement.apply(store, target)
             return false, "у паллетной станции нет PalletSpawner"
         end
 
-        local mission = g_currentMission
-        local basePlace = mission ~= nil and mission.storeSpawnPlaces ~= nil
-            and mission.storeSpawnPlaces[1] or nil
-        local deliveryPlaces = createPalletGrid(basePlace, target)
+        local deliveryPlaces = redirectSpawnPlaceList(spawner.spawnPlaces, target)
         if deliveryPlaces == nil then
-            return false, "не удалось построить квадратную область спавна паллет"
+            return false, "у паллетной станции нет корректных мест спавна"
         end
 
         local originalFillTypeLists = spawner.fillTypeToSpawnPlaces
-        local deliveryFillTypeLists = {}
+        local deliveryFillTypeLists = nil
         local fillTypeCount = 0
-        for fillType in pairs(originalFillTypeLists or {}) do
-            deliveryFillTypeLists[fillType] = deliveryPlaces
-            fillTypeCount = fillTypeCount + 1
+        if type(originalFillTypeLists) == "table" then
+            deliveryFillTypeLists = {}
+            for fillType, sourcePlaces in pairs(originalFillTypeLists) do
+                local places = redirectSpawnPlaceList(sourcePlaces, target)
+                if places == nil then
+                    return false, string.format(
+                        "у fillType %s нет корректных мест спавна", tostring(fillType))
+                end
+                deliveryFillTypeLists[fillType] = places
+                fillTypeCount = fillTypeCount + 1
+            end
         end
 
         savedPalletSpawnAreas[spawner] = {
@@ -154,7 +151,7 @@ function FarmShopPhonePlacement.apply(store, target)
             fillTypeToSpawnPlaces = originalFillTypeLists
         }
         spawner.spawnPlaces = deliveryPlaces
-        if originalFillTypeLists ~= nil then
+        if deliveryFillTypeLists ~= nil then
             spawner.fillTypeToSpawnPlaces = deliveryFillTypeLists
         end
 
@@ -162,8 +159,9 @@ function FarmShopPhonePlacement.apply(store, target)
         FarmShopPhone.patchedSpawners[spawner] = true
         activeKind = kind
         print(string.format(
-            "[FarmShopPhone][Placement] Native pallet grid redirected: grid=%dx%d cell=%.1fm fillTypes=%d center=(%.1f, %.1f, %.1f)",
-            palletGridSize, palletGridSize, palletGridCellSize, fillTypeCount,
+            "[FarmShopPhone][Placement] Compact pallet area redirected: places=%d fillTypes=%d area=%.1fx%.1fm target=(%.1f, %.1f, %.1f)",
+            #deliveryPlaces, fillTypeCount,
+            palletDeliveryAreaSize, palletDeliveryAreaSize,
             target[1], target[2], target[3]))
         return true, nil
     end

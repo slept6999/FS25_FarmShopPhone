@@ -41,14 +41,21 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
                     local object = {getName = function() return "Dry milk" end}
                     FarmShopPhone:onOrderObjectsCreated({object}, {
                         storeItem = {
-                            xmlFilename = "milkPowderSackPallet.xml",
+                            xmlFilename = "ceramicTiles.xml",
                             name = "Dry milk"
                         },
                         customParameters = {spawnEmpty = true}
                     })
                 end
-                local actual = FarmShopPhone.purchaseSnapshots[1].items[1].count
-                if actual ~= expected then
+                local snapshot = FarmShopPhone.purchaseSnapshots[1]
+                local entries = FarmShopPhone:normalizePurchase({snapshot}, {delivery=0, call=0})
+                FarmShopPhone.orderSettled = true
+                FarmShopPhone.purchaseHistory = {}
+                FarmShopPhone:addPurchaseHistoryEntry(entries[1])
+                local history = FarmShopPhone.purchaseHistory[1]
+                if entries[1].quantity ~= expected
+                        or history.itemCount ~= tostring(expected)
+                        or history.packageType ~= "pallet" then
                     table.insert(failures, expected)
                 end
             end
@@ -177,7 +184,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
         self.assertTrue(lua.eval("second.callContinuation"))
         self.assertTrue(lua.eval("third.callContinuation"))
 
-    def test_target_is_two_point_five_metres_ahead_of_player_gaze(self):
+    def test_target_is_ten_metres_ahead_and_left_of_player_gaze(self):
         lua = load_lua("FarmShopPhoneDelivery.lua")
         lua.execute("""
             cameraX, cameraY, cameraZ = 100, 70, 200
@@ -208,11 +215,11 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
             secondSampledY = sampledY
         """)
 
-        self.assertAlmostEqual(lua.eval("firstX"), 101.5)
-        self.assertAlmostEqual(lua.eval("firstZ"), 202)
+        self.assertAlmostEqual(lua.eval("firstX"), 92.04)
+        self.assertAlmostEqual(lua.eval("firstZ"), 193.47)
         self.assertEqual(lua.eval("firstSampledY"), 70)
-        self.assertAlmostEqual(lua.eval("secondX"), 131.5)
-        self.assertAlmostEqual(lua.eval("secondZ"), 242)
+        self.assertAlmostEqual(lua.eval("secondX"), 122.04)
+        self.assertAlmostEqual(lua.eval("secondZ"), 233.47)
         self.assertEqual(lua.eval("secondSampledY"), 80)
 
     def test_selecting_delivery_and_opening_shop_apply_latest_player_position(self):
@@ -281,7 +288,7 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
         self.assertAlmostEqual(lua.eval("secondX"), 131.5)
         self.assertEqual(lua.eval("secondStoreX"), 50)
 
-    def test_pallet_shop_uses_centered_square_spawn_grid_for_all_fill_types(self):
+    def test_pallet_shop_uses_one_compact_square_area_for_each_fill_type(self):
         lua = load_lua(
             "FarmShopPhoneDelivery.lua",
             "FarmShopPhonePlacement.lua",
@@ -298,11 +305,20 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
                 dirPerpX = 0, dirPerpY = 0, dirPerpZ = 1,
                 width = 8, length = 6
             }
-            first = {startX = -130, startY = 48, startZ = 11}
-            second = {startX = -133, startY = 48, startZ = 11}
-            third = {startX = -130, startY = 48, startZ = 15}
+            first = {startX = -130, startY = 48, startZ = 11,
+                dirX = 1, dirY = 0, dirZ = 0, dirPerpX = 0, dirPerpY = 0, dirPerpZ = 1,
+                width = 10, length = 7}
+            second = {startX = -133, startY = 48, startZ = 11,
+                dirX = 1, dirY = 0, dirZ = 0, dirPerpX = 0, dirPerpY = 0, dirPerpZ = 1,
+                width = 10, length = 7}
+            third = {startX = -130, startY = 48, startZ = 15,
+                dirX = 1, dirY = 0, dirZ = 0, dirPerpX = 0, dirPerpY = 0, dirPerpZ = 1,
+                width = 10, length = 7}
             originalSpawnPlaces = {first, second}
-            originalMilkPlaces = {first, second}
+            milkSecond = {startX = -133, startY = 48, startZ = 11,
+                dirX = 1, dirY = 0, dirZ = 0, dirPerpX = 0, dirPerpY = 0, dirPerpZ = 1,
+                width = 10, length = 7}
+            originalMilkPlaces = {first, milkSecond}
             originalFeedPlaces = {third}
             spawner = {
                 spawnPlaces = originalSpawnPlaces,
@@ -352,39 +368,37 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
 
             opened = FarmShopPhone:openShop()
             deliveryPlaces = spawner.spawnPlaces
-            centerArea = deliveryPlaces[1]
             gridCount = #deliveryPlaces
-            centerX = centerArea.startX + centerArea.width / 2 * centerArea.dirX + centerArea.length / 2 * centerArea.dirPerpX
-            centerZ = centerArea.startZ + centerArea.width / 2 * centerArea.dirZ + centerArea.length / 2 * centerArea.dirPerpZ
-            areaWidth, areaLength = centerArea.width, centerArea.length
-            areaDirX, areaDirZ = centerArea.dirX, centerArea.dirZ
-            areaPerpX, areaPerpZ = centerArea.dirPerpX, centerArea.dirPerpZ
-            sameFillTypeGrid = spawner.fillTypeToSpawnPlaces.MILKPOWDER == deliveryPlaces and spawner.fillTypeToSpawnPlaces.FEED == deliveryPlaces
-            uniqueAreas = true
-            local positions = {}
-            for _, place in ipairs(deliveryPlaces) do
-                local key = string.format("%.3f:%.3f", place.startX, place.startZ)
-                if positions[key] then uniqueAreas = false end
-                positions[key] = true
-                if place.width ~= 2.5 or place.length ~= 2.5 then uniqueAreas = false end
-            end
+            milkPlaces = spawner.fillTypeToSpawnPlaces.MILKPOWDER
+            feedPlaces = spawner.fillTypeToSpawnPlaces.FEED
+            baseArea, milkArea, feedArea = deliveryPlaces[1], milkPlaces[1], feedPlaces[1]
+            baseAreaWidth, baseAreaLength = baseArea.width, baseArea.length
+            milkAreaWidth, milkAreaLength = milkArea.width, milkArea.length
+            feedAreaWidth, feedAreaLength = feedArea.width, feedArea.length
+            areaDirX, areaDirZ = baseArea.dirX, baseArea.dirZ
+            areaPerpX, areaPerpZ = baseArea.dirPerpX, baseArea.dirPerpZ
+            separateFillTypeLists = milkPlaces ~= feedPlaces and milkPlaces ~= deliveryPlaces
+                and feedPlaces ~= deliveryPlaces
+            allGroupsUseSameTarget = baseArea.startX == milkArea.startX
+                and baseArea.startX == feedArea.startX
+                and baseArea.startZ == milkArea.startZ
+                and baseArea.startZ == feedArea.startZ
             originalAreasUnchanged = first.startX == -130 and second.startX == -133
+                and third.startX == -130 and milkSecond.startX == -133
             sharedStoreX = sharedStorePlace.startX
             sharedStoreZ = sharedStorePlace.startZ
         """)
 
         self.assertTrue(lua.eval("opened"))
         self.assertEqual((lua.eval("sharedStoreX"), lua.eval("sharedStoreZ")), (-1, -3))
-        self.assertEqual(
-            (lua.eval("centerX"), lua.eval("centerZ")),
-            (101.5, 202),
-        )
-        self.assertEqual(lua.eval("gridCount"), 25)
-        self.assertEqual((lua.eval("areaWidth"), lua.eval("areaLength")), (2.5, 2.5))
+        self.assertEqual(lua.eval("gridCount"), 1)
+        self.assertEqual((lua.eval("baseAreaWidth"), lua.eval("baseAreaLength")), (10, 10))
+        self.assertEqual((lua.eval("milkAreaWidth"), lua.eval("milkAreaLength")), (10, 10))
+        self.assertEqual((lua.eval("feedAreaWidth"), lua.eval("feedAreaLength")), (10, 10))
         self.assertEqual((lua.eval("areaDirX"), lua.eval("areaDirZ")), (0.8, -0.6))
         self.assertEqual((lua.eval("areaPerpX"), lua.eval("areaPerpZ")), (0.6, 0.8))
-        self.assertTrue(lua.eval("sameFillTypeGrid"))
-        self.assertTrue(lua.eval("uniqueAreas"))
+        self.assertTrue(lua.eval("separateFillTypeLists"))
+        self.assertTrue(lua.eval("allGroupsUseSameTarget"))
         self.assertTrue(lua.eval("originalAreasUnchanged"))
 
     def test_vehicle_store_uses_global_spawn_place_without_touching_pallet_spawner(self):
@@ -454,7 +468,12 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
                 width = 6, length = 6
             }}}
             first = {startX = 10, startY = 20, startZ = 30}
-            second = {startX = 13, startY = 20, startZ = 30}
+            first.dirX, first.dirY, first.dirZ = 1, 0, 0
+            first.dirPerpX, first.dirPerpY, first.dirPerpZ = 0, 0, 1
+            first.width, first.length = 6, 5
+            second = {startX = 13, startY = 20, startZ = 30,
+                dirX = 1, dirY = 0, dirZ = 0, dirPerpX = 0, dirPerpY = 0, dirPerpZ = 1,
+                width = 6, length = 5}
             originalSpawnPlaces = {first, second}
             originalMilkPlaces = {first, second}
             spawner = {
@@ -493,7 +512,9 @@ class TestAutomaticDeliveryPlacement(unittest.TestCase):
                 startX = -1, startY = 2, startZ = -3,
                 width = 6, length = 6
             }}}
-            first = {startX = 10, startY = 20, startZ = 30}
+            first = {startX = 10, startY = 20, startZ = 30,
+                dirX = 1, dirY = 0, dirZ = 0, dirPerpX = 0, dirPerpY = 0, dirPerpZ = 1,
+                width = 6, length = 5}
             originalSpawnPlaces = {first}
             spawner = {spawnPlaces = originalSpawnPlaces, spawnQueue = {{}}}
             store = {

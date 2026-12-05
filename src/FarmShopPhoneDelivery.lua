@@ -6,8 +6,7 @@ local function getText(name)
 end
 
 --- Подготовить точку доставки перед игроком (подход storeDeliveres).
--- Точка расположена в 2.5 м от игрока по горизонтальному направлению взгляда.
--- Направление: localDirectionToWorld(cam, 0, 0, 1) — взгляд камеры.
+-- Камера FS смотрит вперёд по локальной оси -Z.
 -- Поворот: getWorldRotation(cam) — поворот камеры.
 -- Teleport: getWorldTranslation(cam) — позиция камеры.
 function FarmShopPhone:prepareDeliveryTarget(store, size)
@@ -21,16 +20,19 @@ function FarmShopPhone:prepareDeliveryTarget(store, size)
         return false
     end
 
+    -- The camera's local +Z is opposite its view direction in FS25. Convert
+    -- that vector to a normalized world-space forward/left basis.
     local dx, _, dz = localDirectionToWorld(cam, 0, 0, 1)
     local horizontalLength = math.sqrt(dx * dx + dz * dz)
     if horizontalLength == 0 then
         return false
     end
-
+    dx, dz = dx / horizontalLength, dz / horizontalLength
     local playerX, playerY, playerZ = getWorldTranslation(playerNode)
-    local distance = 2.5
-    local x = playerX + dx / horizontalLength * distance
-    local z = playerZ + dz / horizontalLength * distance
+    local distance = 10
+    local sideOffset = 2.45
+    local x = playerX - dx * distance - dz * sideOffset
+    local z = playerZ - dz * distance + dx * sideOffset
     local y = getTerrainHeightAtWorldPos(terrainRootNode, x, playerY, z)
 
     local rx, ry, rz = getWorldRotation(cam)
