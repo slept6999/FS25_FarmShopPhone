@@ -7,6 +7,9 @@ end
 
 FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS = 1500
 
+local deliveryPalletUsedPlaces = {}
+local deliveryPalletUsedPlacesToken = nil
+
 --- Устанавливает перехват статистики финансов для начисления платы за доставку.
 function FarmShopPhone:installFinanceHook()
     if self.financeHookInstalled or FarmStats == nil or FarmStats.changeFinanceStats == nil then
@@ -50,8 +53,9 @@ local function expectedLoadQuantity(loadData)
     return 1
 end
 
---- Re-resolve ordinary shop delivery loads against the temporary nearby area.
--- PalletSpawner loads already use their native spawn queue and must stay there.
+--- Place ordinary pallet/sack loads compactly in the selected nearby area.
+-- PalletSpawner loads and non-pallet objects (including vehicle previews) are
+-- left to their original paths.
 local function applyDeliveryLoadingPlace(loadData)
     local params = loadData ~= nil and loadData.customParameters or nil
     if params ~= nil and params.spawnEmpty == true then
@@ -62,16 +66,28 @@ local function applyDeliveryLoadingPlace(loadData)
     if string.lower(filename):match("_mip%.xml$") ~= nil then
         return true
     end
+    local normalizedFilename = string.lower(filename:gsub("\\", "/"))
+    if normalizedFilename:find("/objects/pallets/", 1, true) == nil then
+        return true
+    end
 
     local mission = g_currentMission
     if loadData == nil or loadData.setLoadingPlace == nil or mission == nil
-            or mission.storeSpawnPlaces == nil or mission.usedStorePlaces == nil then
-        print("[FarmShopPhone][Placement] WARNING: cannot re-resolve standard delivery loading place.")
+            or mission.storeSpawnPlaces == nil or mission.storeSpawnPlaces[1] == nil then
+        print("[FarmShopPhone][Placement] WARNING: cannot resolve nearby pallet loading place.")
         return false
     end
 
+    if deliveryPalletUsedPlacesToken ~= FarmShopPhone.orderToken then
+        deliveryPalletUsedPlaces = {}
+        deliveryPalletUsedPlacesToken = FarmShopPhone.orderToken
+    end
+
+    -- Keep all spawned items inside this order's selected delivery area. The
+    -- native engine packs real item dimensions with zero extra spacing; passing
+    -- the mission-wide list here would continue into distant shop spawn places.
     local ok, placed = pcall(loadData.setLoadingPlace, loadData,
-        mission.storeSpawnPlaces, mission.usedStorePlaces)
+        { mission.storeSpawnPlaces[1] }, deliveryPalletUsedPlaces, 0, true)
     if not ok or not placed then
         print(string.format("[FarmShopPhone][Placement] WARNING: standard loading place rejected for %s (%s).",
             filename, tostring(ok and "no free place" or placed)))
@@ -80,7 +96,7 @@ local function applyDeliveryLoadingPlace(loadData)
 
     local position = loadData.position
     if type(position) == "table" then
-        print(string.format("[FarmShopPhone][Placement] Standard load positioned: file=%s target=(%.1f, %.1f, %.1f)",
+        print(string.format("[FarmShopPhone][Placement] Compact pallet load positioned: file=%s target=(%.1f, %.1f, %.1f)",
             filename, tonumber(position[1]) or 0, tonumber(position[2]) or 0,
             tonumber(position[3]) or 0))
     end
