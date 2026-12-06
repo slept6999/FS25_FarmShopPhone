@@ -7,8 +7,58 @@ end
 
 FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS = 1500
 
-local deliveryPalletUsedPlaces = {}
-local deliveryPalletUsedPlacesToken = nil
+local deliveryUsedPlaces = {}
+local deliveryUsedPlacesToken = nil
+
+local function callWithCompactDeliveryPlacement(superFunc, buyData, storePlaces, usedStorePlaces,
+        callback, callbackTarget, callbackArguments)
+    local mission = g_currentMission
+    if FarmShopPhone.fulfillment ~= "delivery" or not FarmShopPhone.orderActive
+            or FarmShopPhone.orderStore == nil or FarmShopPhone.orderStore.kind == "palletBuying"
+            or mission == nil or mission.storeSpawnPlaces == nil
+            or mission.storeSpawnPlaces[1] == nil or VehicleLoadingData == nil
+            or VehicleLoadingData.setLoadingPlace == nil then
+        return superFunc(buyData, storePlaces, usedStorePlaces,
+            callback, callbackTarget, callbackArguments)
+    end
+
+    if deliveryUsedPlacesToken ~= FarmShopPhone.orderToken then
+        deliveryUsedPlaces = {}
+        deliveryUsedPlacesToken = FarmShopPhone.orderToken
+    end
+
+    -- BuyVehicleData.buy creates VehicleLoadingData and calls setLoadingPlace
+    -- synchronously. Restrict only that purchase to the nearby area and use
+    -- the native compact-fit mode; restore the engine method immediately after.
+    local places = { mission.storeSpawnPlaces[1] }
+    local originalSetLoadingPlace = VehicleLoadingData.setLoadingPlace
+    VehicleLoadingData.setLoadingPlace = function(data, _places, _usedPlaces,
+            spawnOffset, ignoreMinSpawnItemSize)
+        if _places == places then
+            local placed = originalSetLoadingPlace(data, places,
+                deliveryUsedPlaces, 0, true)
+            if placed and type(data.position) == "table" then
+                local filename = data.storeItem ~= nil and data.storeItem.xmlFilename or "?"
+                print(string.format(
+                    "[FarmShopPhone][Placement] Purchase item packed: file=%s pos=(%.1f, %.1f, %.1f)",
+                    tostring(filename), tonumber(data.position[1]) or 0,
+                    tonumber(data.position[2]) or 0, tonumber(data.position[3]) or 0))
+            end
+            return placed
+        end
+        return originalSetLoadingPlace(data, _places, _usedPlaces,
+            spawnOffset, ignoreMinSpawnItemSize)
+    end
+
+    local results = { pcall(superFunc, buyData, places, deliveryUsedPlaces,
+        callback, callbackTarget, callbackArguments) }
+    VehicleLoadingData.setLoadingPlace = originalSetLoadingPlace
+    if not results[1] then
+        error(results[2])
+    end
+    table.remove(results, 1)
+    return unpack(results)
+end
 
 --- Устанавливает перехват статистики финансов для начисления платы за доставку.
 function FarmShopPhone:installFinanceHook()
@@ -51,56 +101,6 @@ local function expectedLoadQuantity(loadData)
     local amount = tonumber(configs["multipleItemPurchaseAmount"] or configs.multipleItemPurchaseAmount)
     if amount ~= nil and amount > 0 then return math.floor(amount) end
     return 1
-end
-
---- Place ordinary pallet/sack loads compactly in the selected nearby area.
--- PalletSpawner loads and non-pallet objects (including vehicle previews) are
--- left to their original paths.
-local function applyDeliveryLoadingPlace(loadData)
-    local params = loadData ~= nil and loadData.customParameters or nil
-    if params ~= nil and params.spawnEmpty == true then
-        return true
-    end
-    local filename = loadData ~= nil and loadData.storeItem ~= nil
-        and tostring(loadData.storeItem.xmlFilename or "") or ""
-    if string.lower(filename):match("_mip%.xml$") ~= nil then
-        return true
-    end
-    local normalizedFilename = string.lower(filename:gsub("\\", "/"))
-    if normalizedFilename:find("/objects/pallets/", 1, true) == nil then
-        return true
-    end
-
-    local mission = g_currentMission
-    if loadData == nil or loadData.setLoadingPlace == nil or mission == nil
-            or mission.storeSpawnPlaces == nil or mission.storeSpawnPlaces[1] == nil then
-        print("[FarmShopPhone][Placement] WARNING: cannot resolve nearby pallet loading place.")
-        return false
-    end
-
-    if deliveryPalletUsedPlacesToken ~= FarmShopPhone.orderToken then
-        deliveryPalletUsedPlaces = {}
-        deliveryPalletUsedPlacesToken = FarmShopPhone.orderToken
-    end
-
-    -- Keep all spawned items inside this order's selected delivery area. The
-    -- native engine packs real item dimensions with zero extra spacing; passing
-    -- the mission-wide list here would continue into distant shop spawn places.
-    local ok, placed = pcall(loadData.setLoadingPlace, loadData,
-        { mission.storeSpawnPlaces[1] }, deliveryPalletUsedPlaces, 0, true)
-    if not ok or not placed then
-        print(string.format("[FarmShopPhone][Placement] WARNING: standard loading place rejected for %s (%s).",
-            filename, tostring(ok and "no free place" or placed)))
-        return false
-    end
-
-    local position = loadData.position
-    if type(position) == "table" then
-        print(string.format("[FarmShopPhone][Placement] Compact pallet load positioned: file=%s target=(%.1f, %.1f, %.1f)",
-            filename, tonumber(position[1]) or 0, tonumber(position[2]) or 0,
-            tonumber(position[3]) or 0))
-    end
-    return true
 end
 
 --- Регистрирует операцию загрузки объекта, запущенную внутри текущего заказа.
@@ -179,6 +179,18 @@ function FarmShopPhone:installPurchaseHooks()
     end
     self.purchaseHooksInstalled = true
 
+    -- BuyVehicleData.buy is the confirmed shop-purchase path. Its preview UI
+    -- does not call buy(), so previews remain at their original screen anchor.
+    if BuyVehicleData ~= nil and BuyVehicleData.buy ~= nil then
+        BuyVehicleData.buy = Utils.overwrittenFunction(BuyVehicleData.buy,
+                function(buyData, superFunc, storePlaces, usedStorePlaces,
+                        callback, callbackTarget, callbackArguments)
+            return callWithCompactDeliveryPlacement(superFunc, buyData,
+                storePlaces, usedStorePlaces, callback, callbackTarget, callbackArguments)
+        end)
+        print("[FarmShopPhone][Placement] Hook installed: BuyVehicleData.buy")
+    end
+
     -- Транспорт и паллеты (паллеты тоже загружаются через VehicleLoadingData).
     if VehicleLoadingData ~= nil and VehicleLoadingData.load ~= nil
             and VehicleLoadingState ~= nil and VehicleLoadingState.OK ~= nil then
@@ -191,10 +203,6 @@ function FarmShopPhone:installPurchaseHooks()
             if FarmShopPhone.orderActive and not FarmShopPhone.orderSettled then
                 FarmShopPhone:registerPendingLoad(loadData)
                 belongsToOrder = true
-            end
-
-            if belongsToOrder and FarmShopPhone.fulfillment == "delivery" then
-                applyDeliveryLoadingPlace(loadData)
             end
 
             local wrapped = function(cbTarget, objects, loadingState, cbArgs)
