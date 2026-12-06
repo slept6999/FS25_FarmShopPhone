@@ -9,8 +9,9 @@ mission.storeSpawnPlaces для стандартной покупки и PalletS
 Игровые структуры: g_currentMission.storeSpawnPlaces; placeable.spec_palletBuyingStation.palletSpawner;
 spawnPlaces/fillTypeToSpawnPlaces/spawnQueue/currentObjectToSpawn.
 Вход: store и 15-значный target pose. Выход: bool, optional error. Для PalletSpawner
-переносит все штатные прямоугольники и per-fillType зоны, сохраняя размеры/взаимные
-смещения, затем восстанавливает исходные ссылки после окончания очереди загрузки.
+переносит штатные прямоугольники и per-fillType зоны; во время длинной очереди временно
+удлиняет каждую существующую строку на число заказанных палет. Нативный FindPlaceTask
+сохраняет поиск свободного места и проверку коллизий. Исходные зоны/размеры восстанавливаются.
 Состояние модуля: savedPalletSpawnAreas и activeKind; состояние FarmShopPhone.patchedSpawners
 используется для ожидания незавершённого спавна. Сам предмет здесь не создаётся.
 ]=]
@@ -19,6 +20,109 @@ FarmShopPhonePlacement = {}
 
 local savedPalletSpawnAreas = {}
 local activeKind = nil
+local expandedRowWidths = {}
+local expandedQueueCounts = {}
+
+-- Увеличивает две (или иное исходное число) существующие строки под всю очередь.
+-- Аргумент spawner — экземпляр PalletSpawner. Меняет только временные delivery-place
+-- width/start координаты; при опустевшей очереди возвращает геометрию этих копий.
+local function resizeRowsForQueue(spawner)
+    local queue = spawner.spawnQueue
+    if type(queue) ~= "table" or #queue == 0 then
+        if spawner.currentObjectToSpawn == nil then
+            local saved = expandedRowWidths[spawner]
+            if saved ~= nil then
+                for place, geometry in pairs(saved) do
+                    place.width = geometry.width
+                    place.startX, place.startY, place.startZ =
+                        geometry.startX, geometry.startY, geometry.startZ
+                end
+                expandedRowWidths[spawner] = nil
+                expandedQueueCounts[spawner] = nil
+            end
+        end
+        return
+    end
+
+    local pending = spawner.currentObjectToSpawn or queue[1]
+    local palletSize = pending ~= nil and pending.pallet ~= nil and pending.pallet.size or nil
+    if palletSize == nil and pending ~= nil and spawner.fillTypeIdToPallet ~= nil then
+        local palletInfo = spawner.fillTypeIdToPallet[pending.fillType]
+        palletSize = palletInfo ~= nil and palletInfo.size or nil
+    end
+    local palletWidth = palletSize ~= nil
+        and math.max(tonumber(palletSize.width) or 0, tonumber(palletSize.length) or 0) or 0
+    if palletWidth <= 0 then
+        return
+    end
+
+    local rowCount = math.max(1, #(spawner.spawnPlaces or {}))
+    expandedQueueCounts[spawner] = math.max(expandedQueueCounts[spawner] or 0, #queue)
+    local slotsPerRow = math.ceil(expandedQueueCounts[spawner] / rowCount)
+    local desiredWidth = slotsPerRow * (palletWidth + 0.12)
+    local saved = expandedRowWidths[spawner]
+    if saved == nil then
+        saved = {}
+        expandedRowWidths[spawner] = saved
+    end
+
+    local function expandList(places)
+        for _, place in ipairs(type(places) == "table" and places or {}) do
+            if type(place) == "table" and type(place.width) == "number" then
+                if saved[place] == nil then
+                    saved[place] = {
+                        width = place.width,
+                        startX = place.startX,
+                        startY = place.startY,
+                        startZ = place.startZ
+                    }
+                end
+                local original = saved[place]
+                place.width = math.max(original.width, desiredWidth)
+                local extension = place.width - original.width
+                local dirX = tonumber(place.dirX) or 1
+                local dirZ = tonumber(place.dirZ) or 0
+                local startX = tonumber(original.startX)
+                local startY = tonumber(original.startY)
+                local startZ = tonumber(original.startZ)
+                if startX ~= nil then
+                    place.startX = startX - dirX * extension * 0.5
+                end
+                place.startY = startY
+                if startZ ~= nil then
+                    place.startZ = startZ - dirZ * extension * 0.5
+                end
+                if extension > 0 and not original.loggedExpansion then
+                    original.loggedExpansion = true
+                    print(string.format(
+                        "[FarmShopPhone][Placement] Extended pallet row: queued=%d rows=%d width=%.2fm",
+                        expandedQueueCounts[spawner], rowCount, place.width))
+                end
+            end
+        end
+    end
+
+    expandList(spawner.spawnPlaces)
+    for _, places in pairs(spawner.fillTypeToSpawnPlaces or {}) do
+        expandList(places)
+    end
+end
+
+-- Оборачивает update одного перенесённого PalletSpawner и расширяет строки перед
+-- штатным поиском очередного объекта. Оригинальный метод сохраняется для restore().
+local function installQueueResizeHook(spawner)
+    if spawner == nil or type(spawner.update) ~= "function"
+            or spawner.fspQueueResizeOriginal ~= nil then
+        return
+    end
+
+    local originalUpdate = spawner.update
+    spawner.fspQueueResizeOriginal = originalUpdate
+    spawner.update = function(instance, dt, ...)
+        resizeRowsForQueue(instance)
+        return originalUpdate(instance, dt, ...)
+    end
+end
 
 -- Форматирует отладочный текст с x/y/z игрока и расстоянием до target; возвращает "" при пропусках.
 local function getPlayerOffsetText(target)
@@ -113,11 +217,25 @@ function FarmShopPhonePlacement.restore()
     -- patchedSpawners и activeKind; безопасно вызывается повторно.
     local count = 0
     for spawner, saved in pairs(savedPalletSpawnAreas) do
+        local widths = expandedRowWidths[spawner]
+        if widths ~= nil then
+            for place, geometry in pairs(widths) do
+                place.width = geometry.width
+                place.startX, place.startY, place.startZ =
+                    geometry.startX, geometry.startY, geometry.startZ
+            end
+        end
+        if spawner.fspQueueResizeOriginal ~= nil then
+            spawner.update = spawner.fspQueueResizeOriginal
+            spawner.fspQueueResizeOriginal = nil
+        end
         spawner.spawnPlaces = saved.spawnPlaces
         spawner.fillTypeToSpawnPlaces = saved.fillTypeToSpawnPlaces
         count = count + 1
     end
     savedPalletSpawnAreas = {}
+    expandedRowWidths = {}
+    expandedQueueCounts = {}
     activeKind = nil
     if FarmShopPhone ~= nil then
         FarmShopPhone.patchedSpawners = {}
@@ -202,6 +320,7 @@ function FarmShopPhonePlacement.apply(store, target)
             spawnPlaces = spawner.spawnPlaces,
             fillTypeToSpawnPlaces = spawner.fillTypeToSpawnPlaces
         }
+        installQueueResizeHook(spawner)
         spawner.spawnPlaces = deliveryPlaces
         if deliveryFillTypeLists ~= nil then
             spawner.fillTypeToSpawnPlaces = deliveryFillTypeLists
