@@ -22,6 +22,7 @@ local savedPalletSpawnAreas = {}
 local activeKind = nil
 local expandedRowWidths = {}
 local expandedQueueCounts = {}
+local rowResizeDiagnostics = {}
 
 -- Увеличивает две (или иное исходное число) существующие строки под всю очередь.
 -- Аргумент spawner — экземпляр PalletSpawner. Меняет только временные delivery-place
@@ -53,8 +54,15 @@ local function resizeRowsForQueue(spawner)
     local palletWidth = palletSize ~= nil
         and math.max(tonumber(palletSize.width) or 0, tonumber(palletSize.length) or 0) or 0
     if palletWidth <= 0 then
+        if rowResizeDiagnostics[spawner] ~= "missingSize" then
+            rowResizeDiagnostics[spawner] = "missingSize"
+            print(string.format(
+                "[FarmShopPhone][Placement] Cannot extend pallet rows: queue=%d pallet size unavailable",
+                #queue))
+        end
         return
     end
+    rowResizeDiagnostics[spawner] = "active"
 
     local rowCount = math.max(1, #(spawner.spawnPlaces or {}))
     expandedQueueCounts[spawner] = math.max(expandedQueueCounts[spawner] or 0, #queue)
@@ -111,8 +119,14 @@ end
 -- Оборачивает update одного перенесённого PalletSpawner и расширяет строки перед
 -- штатным поиском очередного объекта. Оригинальный метод сохраняется для restore().
 local function installQueueResizeHook(spawner)
-    if spawner == nil or type(spawner.update) ~= "function"
-            or spawner.fspQueueResizeOriginal ~= nil then
+    if spawner == nil then
+        return
+    end
+    if spawner.fspQueueResizeOriginal ~= nil then
+        return
+    end
+    if type(spawner.update) ~= "function" then
+        print("[FarmShopPhone][Placement] Cannot extend pallet rows: PalletSpawner.update unavailable")
         return
     end
 
@@ -122,6 +136,7 @@ local function installQueueResizeHook(spawner)
         resizeRowsForQueue(instance)
         return originalUpdate(instance, dt, ...)
     end
+    print("[FarmShopPhone][Placement] PalletSpawner queue resize hook installed")
 end
 
 -- Форматирует отладочный текст с x/y/z игрока и расстоянием до target; возвращает "" при пропусках.
@@ -236,6 +251,7 @@ function FarmShopPhonePlacement.restore()
     savedPalletSpawnAreas = {}
     expandedRowWidths = {}
     expandedQueueCounts = {}
+    rowResizeDiagnostics = {}
     activeKind = nil
     if FarmShopPhone ~= nil then
         FarmShopPhone.patchedSpawners = {}

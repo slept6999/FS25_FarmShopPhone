@@ -377,11 +377,13 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
 
     local lowerFile = string.lower(tostring(sourceFile or ""))
     local isMipLoad = lowerFile:find("_mip%.xml", 1, false) ~= nil
+        or lowerFile:find("_mpi%.xml", 1, false) ~= nil
         or lowerFile:find("multipurchasepallet_", 1, true) ~= nil
     if isMipLoad then
         -- Служебный объект MultipleItemPurchase: сам товар уже создан отдельными
         -- загрузками. Берём только количество и не добавляем вторую позицию.
         local base = lowerFile:gsub("_mip%.xml$", ".xml")
+        base = base:gsub("_mpi%.xml$", ".xml")
         if lowerFile:find("multipurchasepallet_", 1, true) ~= nil then
             base = lowerFile:gsub("multipurchasepallet_", "")
         end
@@ -390,17 +392,35 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         local mipQuantity = nil
         if quantity ~= nil then
             self.mipQuantitiesBySource = self.mipQuantitiesBySource or {}
-            -- Движок может прислать несколько MIP proxy одной покупки (например,
-            -- qty=1, затем qty=8); последнее/наибольшее значение — итог, не сумма.
+            -- Движок может прислать несколько MIP proxy одной покупки; сохраняем
+            -- максимальное заявленное количество, а не суммируем повторы.
             mipQuantity = math.max(self.mipQuantitiesBySource[base] or 0, quantity)
             self.mipQuantitiesBySource[base] = mipQuantity
         end
         if snap ~= nil and quantity ~= nil then
             local baseItem = nil
+            local duplicates = {}
             for _, item in ipairs(snap.items or {}) do
                 if string.lower(tostring(item.sourceFile or "")) == base then
-                    baseItem = item
-                    break
+                    if baseItem == nil then
+                        baseItem = item
+                    else
+                        duplicates[#duplicates + 1] = item
+                    end
+                end
+            end
+            for _, duplicate in ipairs(duplicates) do
+                for i = #snap.items, 1, -1 do
+                    if snap.items[i] == duplicate then
+                        table.remove(snap.items, i)
+                        break
+                    end
+                end
+                for i = #(self.evidenceItems or {}), 1, -1 do
+                    if self.evidenceItems[i] == duplicate then
+                        table.remove(self.evidenceItems, i)
+                        break
+                    end
                 end
             end
             if baseItem == nil then
@@ -475,6 +495,37 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                 local openSnap = self.purchaseSnapshots[#self.purchaseSnapshots]
                                 if openSnap ~= nil and not openSnap.closed then
                                     existingList = openSnap.items or {}
+                                end
+                                -- Для упаковок, у которых игра присылает MIP descriptor,
+                                -- объединяем все callbacks базового XML в одну историю с точным
+                                -- количеством из MIP. Работает также для мешков/ящиков с другой
+                                -- схемой имени упаковки на пользовательских картах.
+                                if quantity == nil and mipQuantity ~= nil and not palletSpawnerLoad then
+                                    local existing = nil
+                                    for _, candidate in ipairs(existingList) do
+                                        if candidate.name == itemName
+                                                and candidate.package == package
+                                                and string.lower(tostring(candidate.sourceFile or "")) == lowerFile then
+                                            existing = candidate
+                                            break
+                                        end
+                                    end
+                                    if existing ~= nil then
+                                        existing.count = mipQuantity
+                                        existing.quantityFromConfig = true
+                                        duplicate = true
+                                    else
+                                        local item = {
+                                            name = itemName, package = package,
+                                            count = mipQuantity, sourceFile = sourceFile,
+                                            quantityFromConfig = true
+                                        }
+                                        self.evidenceItems = self.evidenceItems or {}
+                                        table.insert(self.evidenceItems, item)
+                                        table.insert(batchItems, item)
+                                        itemAdded = true
+                                        duplicate = true
+                                    end
                                 end
                                 if package == "piece" then
                                     -- Техника: base+load = 1 техника, дедуплицируем по sourceFile
