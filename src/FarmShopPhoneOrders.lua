@@ -376,35 +376,47 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         tostring(sourceFile), tostring(quantity), tostring(params ~= nil and params.spawnEmpty)))
 
     local lowerFile = string.lower(tostring(sourceFile or ""))
-    if lowerFile:find("_mip%.xml", 1, false) ~= nil then
+    local isMipLoad = lowerFile:find("_mip%.xml", 1, false) ~= nil
+        or lowerFile:find("multipurchasepallet_", 1, true) ~= nil
+    if isMipLoad then
         -- Служебный объект MultipleItemPurchase: сам товар уже создан отдельными
-        -- загрузками. берём только количество и не добавляем вторую позицию.
+        -- загрузками. Берём только количество и не добавляем вторую позицию.
         local base = lowerFile:gsub("_mip%.xml$", ".xml")
+        if lowerFile:find("multipurchasepallet_", 1, true) ~= nil then
+            base = lowerFile:gsub("multipurchasepallet_", "")
+        end
         self.purchaseSnapshots = self.purchaseSnapshots or {}
         local snap = self.purchaseSnapshots[#self.purchaseSnapshots]
+        local mipQuantity = nil
+        if quantity ~= nil then
+            self.mipQuantitiesBySource = self.mipQuantitiesBySource or {}
+            -- Движок может прислать несколько MIP proxy одной покупки (например,
+            -- qty=1, затем qty=8); последнее/наибольшее значение — итог, не сумма.
+            mipQuantity = math.max(self.mipQuantitiesBySource[base] or 0, quantity)
+            self.mipQuantitiesBySource[base] = mipQuantity
+        end
         if snap ~= nil and quantity ~= nil then
-            local first = nil
-            for i = #(snap.items or {}), 1, -1 do
-                local item = snap.items[i]
-                local itemFile = string.lower(tostring(item.sourceFile or ""))
-                if itemFile == base then
-                    first = item
-                    if i > 1 then
-                        table.remove(snap.items, i)
-                        for j = #(self.evidenceItems or {}), 1, -1 do
-                            if self.evidenceItems[j] == item then
-                                table.remove(self.evidenceItems, j)
-                                break
-                            end
-                        end
-                    end
+            local baseItem = nil
+            for _, item in ipairs(snap.items or {}) do
+                if string.lower(tostring(item.sourceFile or "")) == base then
+                    baseItem = item
+                    break
                 end
             end
-            if first ~= nil then
-                first.count = quantity
-                first.quantityFromConfig = true
-                print(string.format("[FarmShopPhone][Purchase] MIP qty applied: %s -> %d",
-                    base, quantity))
+            if baseItem == nil then
+                baseItem = {
+                    name = storeName or sourceFile,
+                    package = detectPackageFromText(base),
+                    count = mipQuantity,
+                    sourceFile = base,
+                    quantityFromConfig = true
+                }
+                table.insert(snap.items, baseItem)
+                self.evidenceItems = self.evidenceItems or {}
+                table.insert(self.evidenceItems, baseItem)
+            else
+                baseItem.count = mipQuantity
+                baseItem.quantityFromConfig = true
             end
         end
         return
@@ -413,6 +425,9 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     local count = 0
     local batchItems = {}
     local itemAdded = false
+    local quantityKey = lowerFile
+    local mipQuantity = self.mipQuantitiesBySource ~= nil
+        and self.mipQuantitiesBySource[quantityKey] or nil
     for _, object in ipairs(objects) do
         if object ~= nil then
             count = count + 1
@@ -472,6 +487,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                     end
                                 elseif package == "pallet" then
                                     for _, existing in ipairs(existingList) do
+                                        if duplicate then break end
                                         if existing.name == itemName
                                                 and tostring(existing.sourceFile) == tostring(sourceFile)
                                                 and existing.package == "pallet" then
@@ -496,12 +512,17 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                             break
                                         end
                                     end
+                                    if quantity == nil and mipQuantity ~= nil
+                                            and not palletSpawnerLoad then
+                                        duplicate = true
+                                    end
                                 end
                                 -- Мешки (bag) и прочие: не дедуплицируем, каждый объект = отдельная единица
                                 if not duplicate then
                                     local item = {
                                         name = itemName, package = package,
-                                        count = quantity or 1, sourceFile = sourceFile
+                                        count = quantity or 1,
+                                        sourceFile = sourceFile
                                     }
                                     if package == "pallet" and quantity ~= nil then
                                         item.quantityFromConfig = true
