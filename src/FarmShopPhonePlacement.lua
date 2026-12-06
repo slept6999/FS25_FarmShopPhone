@@ -1,11 +1,30 @@
--- FarmShopPhonePlacement.lua — move native spawn places to the delivery point.
+--[=[
+Файл: FarmShopPhonePlacement.lua
+Назначение: временно перенести игровые loading/spawn-зоны к автоматически рассчитанной
+точке перед игроком и вернуть исходные данные после завершения заказа.
+Подсистема: интеграция геометрии доставки с двумя штатными путями игры:
+mission.storeSpawnPlaces для стандартной покупки и PalletSpawner для паллетных станций.
+Зависимости: FarmShopPhoneDelivery формирует target; FarmShopPhoneOrders вызывает apply,
+следит за очередью и вызывает restoreIfIdle; магазинная запись несёт placeable/spec.
+Игровые структуры: g_currentMission.storeSpawnPlaces; placeable.spec_palletBuyingStation.palletSpawner;
+spawnPlaces/fillTypeToSpawnPlaces/spawnQueue/currentObjectToSpawn.
+Вход: store и 15-значный target pose. Выход: bool, optional error. Для PalletSpawner
+переносит все штатные прямоугольники и per-fillType зоны, сохраняя размеры/взаимные
+смещения, затем восстанавливает исходные ссылки после окончания очереди загрузки.
+Состояние модуля: savedPalletSpawnAreas и activeKind; состояние FarmShopPhone.patchedSpawners
+используется для ожидания незавершённого спавна. Сам предмет здесь не создаётся.
+]=]
 
 FarmShopPhonePlacement = {}
 
 local savedPalletSpawnAreas = {}
 local activeKind = nil
 
+-- Форматирует отладочный текст с x/y/z игрока и расстоянием до target; возвращает "" при пропусках.
 local function getPlayerOffsetText(target)
+    -- Назначение: сформировать отладочный суффикс с расстоянием от персонажа до зоны.
+    -- Параметр target — pose-массив; возвращает пустую строку при неполных координатах,
+    -- иначе форматированную строку. Геометрию и состояние не меняет.
     if type(target[1]) ~= "number" or type(target[3]) ~= "number"
             or type(target[13]) ~= "number" or type(target[14]) ~= "number"
             or type(target[15]) ~= "number" then
@@ -17,7 +36,11 @@ local function getPlayerOffsetText(target)
         target[13], target[14], target[15], math.sqrt(dx * dx + dz * dz))
 end
 
+-- Поверхностно копирует все поля одной spawn-zone, не меняя исходную таблицу.
 local function copyPlace(sourcePlace)
+    -- Назначение: сделать поверхностную копию описания spawn-зоны, чтобы перенос не
+    -- изменял исходную таблицу. Поля вложенных объектов намеренно копируются по ссылке.
+    -- Параметр sourcePlace — таблица зоны; результат — новая таблица с теми же полями.
     local place = {}
     for field, value in pairs(sourcePlace) do
         place[field] = value
@@ -25,7 +48,12 @@ local function copyPlace(sourcePlace)
     return place
 end
 
+-- Пересчитывает start position и базис одной spawn-zone относительно нового delivery pose.
 local function relocateSpawnPlace(sourcePlace, sourceOrigin, target)
+    -- Назначение: скопировать одну зону и преобразовать её позицию из базиса исходной
+    -- станции в базис доставки. Параметры: зона, первая штатная зона как начало базиса,
+    -- target — 15 чисел (позиция, rotation, оси, позиция игрока). Возвращает копию либо
+    -- nil для не-таблицы. Размеры и прочие поля сохраняются; старт и оси заменяются.
     if type(sourcePlace) ~= "table" then
         return nil
     end
@@ -49,7 +77,11 @@ local function relocateSpawnPlace(sourcePlace, sourceOrigin, target)
     return place
 end
 
+-- Преобразует список зон и пропускает некорректные элементы; возвращает новую таблицу.
 local function relocateSpawnPlaces(sourcePlaces, sourceOrigin, target)
+    -- Назначение: перенести последовательность зон тем же преобразованием.
+    -- Параметры: исходный список, начало базиса, target; результат — новый список,
+    -- пропускающий не-табличные записи. Исходные зоны не мутируются.
     local places = {}
     for _, sourcePlace in ipairs(type(sourcePlaces) == "table" and sourcePlaces or {}) do
         local place = relocateSpawnPlace(sourcePlace, sourceOrigin, target)
@@ -60,7 +92,11 @@ local function relocateSpawnPlaces(sourcePlaces, sourceOrigin, target)
     return places
 end
 
+-- Преобразует per-fillType массивы, сохраняя соответствие fillType -> список зон.
 local function relocateFillTypeSpawnLists(sourceLists, sourceOrigin, target)
+    -- Назначение: перенести списки зон каждого fillType, сохраняя ключи соответствия.
+    -- Возвращает новую таблицу и число ключей; используется PalletSpawner, чтобы выбранный
+    -- тип товара искал место в своей исходной геометрии, уже перемещённой к доставке.
     local lists = {}
     local count = 0
     for fillType, sourcePlaces in pairs(type(sourceLists) == "table" and sourceLists or {}) do
@@ -70,7 +106,11 @@ local function relocateFillTypeSpawnLists(sourceLists, sourceOrigin, target)
     return lists, count
 end
 
+-- Возвращает исходные spawnPlaces/fillTypeToSpawnPlaces и очищает transient state.
 function FarmShopPhonePlacement.restore()
+    -- Назначение: восстановить исходные списки зон у каждого временно изменённого
+    -- PalletSpawner. Аргументов нет; возвращает true. Сбрасывает локальный кэш,
+    -- patchedSpawners и activeKind; безопасно вызывается повторно.
     local count = 0
     for spawner, saved in pairs(savedPalletSpawnAreas) do
         spawner.spawnPlaces = saved.spawnPlaces
@@ -88,7 +128,11 @@ function FarmShopPhonePlacement.restore()
     return true
 end
 
+-- Проверяет currentObjectToSpawn и spawnQueue каждого изменённого PalletSpawner.
 function FarmShopPhonePlacement.hasPendingPalletSpawns()
+    -- Назначение: определить, занят ли любой изменённый спавнер незавершённой загрузкой.
+    -- Возвращает bool по currentObjectToSpawn или непустому spawnQueue; используется,
+    -- чтобы не восстановить геометрию посреди очереди.
     for spawner in pairs(FarmShopPhone ~= nil and FarmShopPhone.patchedSpawners or {}) do
         local queue = spawner.spawnQueue
         if spawner.currentObjectToSpawn ~= nil
@@ -99,7 +143,10 @@ function FarmShopPhonePlacement.hasPendingPalletSpawns()
     return false
 end
 
+-- Вызывает restore только при нулевых pending loads и пустых очередях.
 function FarmShopPhonePlacement.restoreIfIdle()
+    -- Назначение: восстановить зоны лишь когда нет pendingLoadCount и активных очередей.
+    -- Возвращает false при занятой загрузке, иначе результат restore().
     if FarmShopPhone ~= nil and ((FarmShopPhone.pendingLoadCount or 0) > 0
             or FarmShopPhonePlacement.hasPendingPalletSpawns()) then
         return false
@@ -107,11 +154,20 @@ function FarmShopPhonePlacement.restoreIfIdle()
     return FarmShopPhonePlacement.restore()
 end
 
+-- Возвращает kind последнего применённого режима размещения или nil.
 function FarmShopPhonePlacement.getKind()
+    -- Назначение: вернуть тип последнего применённого режима размещения (или nil).
+    -- Аргументов нет; используется другими частями мода для диагностики/ветвления.
     return activeKind
 end
 
 function FarmShopPhonePlacement.apply(store, target)
+    -- Назначение: подготовить игровую зону к доставке для выбранного магазина.
+    -- Параметры: store — запись магазина (kind/placeable); target — pose-массив.
+    -- Сначала требует завершения предыдущей очереди и валидных координат. Для palletBuying
+    -- переносит штатные зоны конкретного PalletSpawner; для обычного магазина перемещает
+    -- mission.storeSpawnPlaces[1]. Результат bool,error; при успехе сохраняет ссылки для
+    -- последующего восстановления, а при ошибке сообщает причину без частичной подмены.
     if not FarmShopPhonePlacement.restoreIfIdle() then
         return false, "предыдущая загрузка заказа ещё не завершена"
     end

@@ -1,7 +1,23 @@
--- FarmShopPhoneStores.lua - модуль FS25 Farm Shop Phone.
--- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
+--[=[
+Файл: FarmShopPhoneStores.lua
+Назначение: обнаружить доступные магазины текущей карты, собрать единый список и
+проверять, что выбранные игровые объекты ещё существуют.
+Подсистема: discovery. FarmShopPhone открывает телефон и вызывает discoverStores;
+Shop/UI используют записи и поля name/kind/openMode/placeable/triggerNode/pos.
+Источники: mission.placeableSystem.placeables, mapHotspots SHOP, ShopTrigger и
+запасной storeSpawnPlaces (описание в блоке содержит приоритеты и фильтры).
+Игровые API: getWorldTranslation, PlaceableHotspot.TYPE.SHOP, игровые specs
+spec_vehicleBuyingStation/spec_palletBuyingStation/spec_sellingStation/spec_animalDealer,
+i18n и таблицы объектов миссии.
+Дедупликация по ссылкам объекта/хотспота/узла, резервно по координатам и имени.
+Изменяет self.stores и self.selectedStore; сортирует по имени. Каждая запись хранит
+доступность самовывоза/доставки, подтверждённую наличием открываемого интерфейса.
+]=]
 
+-- Возвращает локализованную строку по ключу name.
 local function getText(name)
+    -- Назначение: получить строку локализации name для записей discovery.
+    -- Возвращает строку g_i18n; используется как fallback названия торговой точки.
     return g_i18n:getText(name)
 end
 
@@ -11,6 +27,9 @@ end
 -- интерфейс (activatable/sellingPoint/openShop), поэтому точка не попадает в список,
 -- если её нельзя открыть.
 local function getStoreOpenMode(placeable)
+    -- Назначение: классифицировать поддерживаемый путь открытия реального магазина.
+    -- Возвращает vehicle/pallet или nil; исключает sellingStation/animalDealer и объекты
+    -- без activatable. placeable — объект карты; функция только читает его специализации.
     if placeable == nil then
         return nil
     end
@@ -38,6 +57,8 @@ end
 
 --- Категория точки для иконки и подписи.
 local function storeKindFromMode(mode)
+    -- Назначение: преобразовать openMode в тип UI/размещения магазина.
+    -- pallet -> palletBuying, vehicle -> vehicleBuying, любой иной режим -> standard.
     if mode == "pallet" then
         return "palletBuying"
     elseif mode == "vehicle" then
@@ -48,6 +69,9 @@ end
 
 --- Безопасно вызывает метод объекта через pcall; возвращает true при успехе.
 local function callMethodSafe(object, methodName)
+    -- Назначение: безопасно вызвать безаргументный метод и сообщить факт вызова.
+    -- Возвращает false при отсутствии метода/ошибке pcall, true в ином случае;
+    -- результат самого метода не возвращается.
     if object == nil or object[methodName] == nil then
         return false
     end
@@ -65,6 +89,9 @@ end
 -- Приоритет: ссылка на placeable -> ссылка на хотспот -> узел триггера -> координаты.
 -- Не используется только название или только координаты (ТЗ s1).
 local function storeKey(store)
+    -- Назначение: получить ключ дедупликации конкретной торговой точки.
+    -- Аргумент store — запись с ссылками/позициями. Приоритет ключа: placeable,
+    -- hotspot, triggerNode, затем координаты с двумя знаками; возвращает строку.
     if store.placeable ~= nil then
         return "p:" .. tostring(store.placeable)
     end
@@ -80,6 +107,9 @@ end
 --- Добавляет запись магазина, если она ещё не встречалась (дедупликация по источнику-объекту).
 -- @param source строка-источник обнаружения для журнала ("placeable", "hotspot", "trigger")
 local function addDiscoveredStore(self, entry, source, seenKeys, seenNames)
+    -- Назначение: валидировать дубль и добавить одну запись в self.stores.
+    -- seenKeys/seenNames — множества текущего прохода; source — метка логирования.
+    -- Возвращает bool; отмечает ключ/имя, выставляет интерфейсные флаги и вставляет entry.
     local key = storeKey(entry)
     if seenKeys[key] then
         print(string.format("[FarmShopPhone][ShopDiscovery] Duplicate skipped (%s): %s",
@@ -108,6 +138,8 @@ end
 
 --- Возвращает мировую позицию placeable объекта.
 local function getPlaceablePosition(placeable)
+    -- Назначение: безопасно получить x/y/z корневого узла placeable или самого объекта.
+    -- Возвращает таблицу координат или nil; ошибки getWorldTranslation скрываются через pcall.
     if placeable == nil then
         return nil
     end
@@ -128,6 +160,9 @@ end
 
 --- Название хотспота карты (с учётом возможных API).
 local function getHotspotName(hotspot)
+    -- Назначение: извлечь отображаемое имя хотспота разными доступными API.
+    -- Использует поле name, затем getName(), затем локализованный FSP_STORE_UNKNOWN;
+    -- возвращает строку и не меняет хотспот.
     local name = hotspot.name
     if (name == nil or name == "") and hotspot.getName ~= nil then
         local ok, value = pcall(hotspot.getName, hotspot)
@@ -141,15 +176,11 @@ local function getHotspotName(hotspot)
     return name
 end
 
---- Сканирует карту и собирает список торговых точек.
--- Источники (в порядке приоритета):
---   1. placeableSystem.placeables - реальные объекты карты с торгующими специализациями;
---   2. mapHotspots типа SHOP      - уточнение названия/координат, без дублей;
---   3. ShopTrigger               - стандартные торговые точки-триггеры;
---   4. storeSpawnPlaces          - резерв, только если не найдено ничего другого.
--- Список пересобирается при каждом вызове, поэтому подстраивается под любую карту
--- без жёстко заданных имён и координат. Точки приёма сыпучих товаров, животные
--- и собственные мастерские отфильтровываются по специализациям (ТЗ s1).
+-- Назначение: пересканировать игровые источники и построить список пригодных магазинов.
+-- Параметр self — состояние мода. Результата нет; при отсутствии mission список остаётся
+-- пустым. Создаёт локальные множества имён/ключей, сопоставляет имена с ближайшими
+-- hotspot/placeable, фильтрует типы без buying interface, дедуплицирует и сортирует.
+-- Изменяет self.stores; вызывается при открытии телефона, список затем читает UI/Shop.
 function FarmShopPhone:discoverStores()
     self.stores = {}
 
@@ -180,6 +211,8 @@ function FarmShopPhone:discoverStores()
     local placeableNames = {}
 
     local function nearestNamedPlaceable(x, z, maxDist)
+        -- Локальный поиск ближайшей известной именованной placeable-точки в радиусе maxDist.
+        -- Возвращает имя или nil; сравнивает только горизонтальное расстояние.
         local bestName, bestDist = nil, maxDist
         for _, info in ipairs(placeableNames) do
             local dist = math.sqrt((info.x - x) ^ 2 + (info.z - z) ^ 2)
@@ -190,7 +223,10 @@ function FarmShopPhone:discoverStores()
         return bestName
     end
 
+    -- Локальная геопоисковая функция: ближайшее имя hotspot в пределах maxDist метров.
     local function nearestHotspotName(x, z, maxDist)
+        -- Локальный поиск имени ближайшего hotspot в пределах maxDist метров.
+        -- Возвращает имя или nil; применяется для безымянных ShopTrigger.
         local bestName, bestDist = nil, maxDist
         for _, info in ipairs(hotspotNames) do
             local dist = math.sqrt((info.x - x) ^ 2 + (info.z - z) ^ 2)
@@ -313,6 +349,8 @@ function FarmShopPhone:discoverStores()
     end
 
     table.sort(self.stores, function(a, b)
+        -- Компаратор сортировки: приводит обе подписи к нижнему регистру и сравнивает
+        -- лексикографически; не меняет записи, только задаёт порядок списка.
         return string.lower(a.name) < string.lower(b.name)
     end)
 
@@ -328,6 +366,10 @@ end
 --- Проверяет актуальность списка магазинов и удаляет недоступные (ТЗ s1).
 -- Точка исключается, если объект удалён, выгружен со сцены или потерял ссылку.
 function FarmShopPhone:verifyStoreAvailability()
+    -- Назначение: удалить из открытого телефона записи магазинов, чьи backing objects
+    -- удалены или исчезли из актуального placeableSystem. Возвращает true, если были
+    -- удаления, иначе false; при закрытом телефоне/миссии также false.
+    -- Сдвигает selectedStore внутрь нового диапазона и сохраняет остальные записи.
     if not self.phoneOpen then
         return false
     end

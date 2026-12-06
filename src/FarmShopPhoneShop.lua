@@ -1,11 +1,31 @@
--- FarmShopPhoneShop.lua — модуль FS25 Farm Shop Phone.
--- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
+--[=[
+Файл: FarmShopPhoneShop.lua
+Назначение: открыть оригинальный игровой интерфейс выбранного магазина и начать заказ.
+Подсистема: переход из интерфейса телефона в штатный каталог; готовит размещение,
+проверяет плату за звонок, создаёт токен заказа и управляет состояниями открытия.
+Зависимости: список магазинов из FarmShopPhoneStores; блокировщик ShopMenu;
+геометрия/размещение из FarmShopPhoneDelivery/Placement; финансы из Finance;
+состояния и сброс из Core; UI предоставляет выбор магазина и доставки.
+Игровые API: g_gui:changeScreen, ShopMenu, placeable specs/activatable:run,
+getWorldTranslation, HUD notifications и FarmShopPhoneInputBlocker.
+Данные: self.stores[selectedStore], fulfillment, deliveryTarget, player position.
+Изменяет: orderToken, orderActive, orderStore, флаги ожидания/подтверждения,
+состояние автомата, списание и параметры восстановления PalletSpawner.
+Функции вызываются при выборе способа получения и подтверждении открытия магазина;
+сам файл не рисует каталог и не покупает товар.
+]=]
 
+-- Получает строку локализации по ключу name.
 local function getText(name)
+    -- Назначение: получить локализованный текст по ключу name из игровых l10n.
+    -- Возвращает строку; используется обработчиком fallback; состояние не меняет.
     return g_i18n:getText(name)
 end
 
 local function callMethodSafe(object, methodName)
+    -- Назначение: вызвать без аргументов метод объекта под защитой pcall.
+    -- Возвращает false при отсутствии объекта/метода или исключении, true при вызове без ошибки.
+    -- methodName — имя метода; ошибки записываются в log. Сам результат метода отбрасывается.
     if object == nil or object[methodName] == nil then
         return false
     end
@@ -17,7 +37,10 @@ local function callMethodSafe(object, methodName)
     return true
 end
 
+-- Считает расстояние игрока от снимка before; возвращает -1 если координаты отсутствуют.
 local function playerMovedDistance(before)
+    -- Назначение: измерить евклидово смещение игрока от снимка before после открытия UI.
+    -- before — {x,y,z} либо nil; возвращает метры или -1, если координаты недоступны.
     if before == nil or g_localPlayer == nil or g_localPlayer.rootNode == nil then
         return -1
     end
@@ -25,7 +48,11 @@ local function playerMovedDistance(before)
     return math.sqrt((x - before[1]) ^ 2 + (y - before[2]) ^ 2 + (z - before[3]) ^ 2)
 end
 
+-- Откатывает delivery в pickup, пишет reason и уведомляет игрока; возвращает false.
 local function fallBackToPickup(phone, reason)
+    -- Назначение: безопасно отменить delivery и переключить заказ на самовывоз.
+    -- phone — общее состояние, reason — диагностическая причина. Возвращает false,
+    -- очищает deliveryTarget, пишет лог и показывает уведомление, если HUD существует.
     phone.fulfillment = "pickup"
     phone.deliveryTarget = nil
     print("[FarmShopPhone][Delivery] Delivery placement unavailable; using pickup (" ..
@@ -38,7 +65,10 @@ local function fallBackToPickup(phone, reason)
     return false
 end
 
---- Открывает штатный интерфейс выбранной торговой точки.
+-- Назначение: открыть исходный UI магазина, не подменяя его каталогом мода.
+-- store — запись discovery с openMode и ссылками trigger/placeable. Возвращает bool.
+-- Для trigger разрешает следующий ShopMenu через InputBlocker и вызывает changeScreen;
+-- для vehicle/pallet вызывает activatable:run. Ошибки/недостающие API дают false.
 function FarmShopPhone:openStoreInterface(store)
     if store == nil then
         return false
@@ -95,7 +125,14 @@ function FarmShopPhone:openStoreInterface(store)
     return false
 end
 
+-- Запускает заказ выбранного магазина: проверяет интерфейс/баланс, готовит размещение,
+-- закрывает телефон, открывает оригинальный каталог и активирует order tracking.
 function FarmShopPhone:openShop()
+    -- Назначение: начать сессию покупки у выбранной точки: валидировать её и средства,
+    -- подготовить delivery при необходимости, закрыть телефон, открыть штатный магазин,
+    -- списать звонок и активировать отслеживание покупки. Аргументов кроме self нет.
+    -- Возвращает bool; при провале закрывает/отменяет заказ, при успехе сохраняет orderStore,
+    -- снимок баланса и orderToken, а затем переводит автомат в DELIVERY_PENDING/SHOP_OPEN.
     if g_gui == nil then
         print("[FarmShopPhone][UI] GUI is not available.")
         return false
@@ -203,7 +240,10 @@ function FarmShopPhone:openShop()
     return true
 end
 
---- Подготовка штатной точки спавна выбранного магазина для доставки.
+-- Назначение: подготовить доставочную точку до открытия каталога.
+-- store — выбранная запись магазина. Возвращает true при самовывозе/успешной настройке,
+-- false с fallback-to-pickup при недоступной позиции, модуле или ошибке Placement.apply.
+-- Меняет fulfillment/target через fallBackToPickup, при успехе — игровые spawn areas.
 function FarmShopPhone:prepareDelivery(store)
     if self.fulfillment ~= "delivery" then
         return true
@@ -226,7 +266,11 @@ function FarmShopPhone:prepareDelivery(store)
     return true
 end
 
+-- Выбирает delivery, меняет order state и возвращает prepareDelivery для текущего магазина.
 function FarmShopPhone:selectDelivery()
+    -- Назначение: выбрать способ получения delivery и сразу подготовить зону.
+    -- Аргумент self; возвращает prepareDelivery для выбранного магазина, меняет fulfillment
+    -- и состояние заказа. При невозможности размещения prepareDelivery переключит на pickup.
     self.fulfillment = "delivery"
     self:setOrderState(FarmShopPhone.ORDER_STATE.FULFILLMENT_SELECTED)
     return self:prepareDelivery(self.stores[self.selectedStore])

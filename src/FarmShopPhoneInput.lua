@@ -1,15 +1,30 @@
--- FarmShopPhoneInput.lua - модуль FS25 Farm Shop Phone.
--- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
+--[=[
+Файл: FarmShopPhoneInput.lua
+Назначение: собрать кликабельные области телефона и обрабатывать ввод мышью/клавиатурой.
+Подсистема: управление интерфейсом; FarmShopPhone.lua регистрирует update/draw, UI рисует
+те же области, Shop/Orders выполняют действия callbacks.
+Состав: блокировка управления персонажем, переходные состояния клавиш, реестр элементов,
+фокус, hover/press/release, прокрутка магазинов и истории, удержание очистки истории.
+Игровые API: Input, g_inputBinding, player.inputComponent lock/unlock, FarmShopPhone.UI.
+Данные: геометрия из getUILayout; selection, tabs, scroll offsets, история, состояние заказа.
+Изменяет только UI/input state и вызывает операции другого слоя; покупку сам не выполняет.
+]=]
 
+-- Возвращает строку по локализационному ключу; общий helper UI/input модулей.
 local function getText(name)
+    -- Назначение: локализовать строку по ключу; возвращает g_i18n:getText(name).
     return g_i18n:getText(name)
 end
 
 local function inRect(x, y, rx, ry, w, h)
+    -- Назначение: проверить, попадает ли точка мыши (x,y) в прямоугольник rx,ry,w,h.
+    -- Возвращает bool; границы включительные. Чистая геометрическая проверка.
     return x >= rx and x <= rx + w and y >= ry and y <= ry + h
 end
 
---- Блокирует ввод игрока (движение, обзор) и показывает курсор, пока открыт телефон.
+-- Назначение: заблокировать игровые действия персонажа на время открытого телефона
+-- и сохранить/временно включить системный курсор. Аргумент self; результат отсутствует.
+-- Хранит исходную inputComponent и видимость курсора для unlockPlayerInput().
 function FarmShopPhone:lockPlayerInput()
     local player = g_localPlayer or (g_currentMission ~= nil and g_currentMission.player) or nil
     local input = player ~= nil and player.inputComponent or nil
@@ -27,7 +42,8 @@ function FarmShopPhone:lockPlayerInput()
     end
 end
 
---- Снимает блокировку ввода и возвращает прежнюю видимость курсора.
+-- Назначение: снять lock с сохранённого inputComponent и вернуть предыдущую видимость
+-- курсора. Аргумент self; результата нет; nil-ссылки обрабатываются без ошибки.
 function FarmShopPhone:unlockPlayerInput()
     if self.lockedInput ~= nil then
         if self.lockedInput.unlock ~= nil then
@@ -48,6 +64,9 @@ end
 
 
 function FarmShopPhone:handleKey(keyCode, callback)
+    -- Назначение: вызвать callback только на фронте нажатия, а не каждый кадр удержания.
+    -- keyCode — код Input; callback получает self. keyStates хранит предыдущее bool-состояние.
+    -- Возврата нет; callback исполняется синхронно только при pressed and not wasPressed.
     if keyCode == nil then
         return
     end
@@ -64,8 +83,10 @@ end
 -- Реестр интерактивных элементов и навигация (ТЗ s3, s4)
 -------------------------------------------------------------------------------
 
---- Возвращает упорядоченный список интерактивных элементов текущего экрана.
--- Каждый элемент: { id, rect = {x,y,w,h}, enabled, action(self) }.
+-- Назначение: построить плоский реестр интерактивных областей текущего экрана.
+-- Возвращает элементы {id,rect={x,y,w,h},enabled,action(self)}; кеширует список по
+-- signature UI state. Действия меняют выбранный магазин/способ/вкладку/историю либо
+-- вызывают открытие магазина. Геометрия синхронизирована с getUILayout() и drawPhone().
 function FarmShopPhone:getInteractiveElements()
     -- Элементы создаются при каждом кадре; кэшируем по компактной подписи состояния.
     local signature = table.concat({
@@ -105,7 +126,9 @@ function FarmShopPhone:getInteractiveElements()
             id = "store_" .. storeIndex,
             rect = {listX, rowY, listContentW, rowH - 0.003},
             enabled = true,
+            -- Callback выбирает storeIndex и переводит order flow в SHOP_SELECTED.
             action = function(self)
+                -- Callback строки магазина: выбрать индекс и перевести автомат в SHOP_SELECTED.
                 self.selectedStore = storeIndex
                 self:setOrderState(FarmShopPhone.ORDER_STATE.SHOP_SELECTED)
             end
@@ -121,7 +144,9 @@ function FarmShopPhone:getInteractiveElements()
         id = "pickup",
         rect = {cardX, cardY, cardW, cardH},
         enabled = hasStore,
+        -- Callback pickup: выставить режим, восстановить зоны если безопасно и обновить state.
         action = function(self)
+            -- Callback самовывоза: восстановить зоны (если очередь позволяет) и сменить режим.
             self.fulfillment = "pickup"
             if FarmShopPhonePlacement ~= nil then
                 FarmShopPhonePlacement.restoreIfIdle()
@@ -134,7 +159,9 @@ function FarmShopPhone:getInteractiveElements()
         id = "delivery",
         rect = {deliveryX, cardY, cardW, cardH},
         enabled = hasStore,
+        -- Callback delivery: передать выбор методу подготовки доставки.
         action = function(self)
+            -- Callback доставки: выполнить полный selectDelivery/prepareDelivery.
             self:selectDelivery()
         end
     })
@@ -144,7 +171,9 @@ function FarmShopPhone:getInteractiveElements()
         id = "call",
         rect = {ctl.buttonX, ctl.buttonY, ctl.buttonW, ctl.buttonH},
         enabled = hasStore,
+        -- Callback кнопки вызова: открыть интерфейс текущего магазина.
         action = function(self)
+            -- Callback главной кнопки: открыть оригинальный интерфейс выбранного магазина.
             self:openShop()
         end
     })
@@ -154,7 +183,9 @@ function FarmShopPhone:getInteractiveElements()
         id = "history_icon",
         rect = {ctl.histIconX, ctl.histIconY, ctl.histIconSize, ctl.histIconSize},
         enabled = true,
+        -- Callback значка: активировать вкладку истории на правой панели.
         action = function(self)
+            -- Callback значка истории: переключить правую панель на историю покупок.
             self.activeTab = "history"
         end
     })
@@ -168,7 +199,9 @@ function FarmShopPhone:getInteractiveElements()
             id = "history_close",
             rect = {hf.closeX, hf.closeY, hf.closeW, hf.closeH},
             enabled = true,
+            -- Callback: вернуться к экрану магазинов и сбросить индекс фокуса.
             action = function(self)
+                -- Callback кнопки закрытия истории: вернуться к магазинам и сбросить фокус.
                 self.activeTab = "shops"
                 self.focusIndex = 0
             end
@@ -180,6 +213,8 @@ function FarmShopPhone:getInteractiveElements()
             id = "history_clear",
             rect = {hf.clearX, hf.clearY, hf.clearW, hf.clearH},
             enabled = true,
+            -- Пустой callback намеренный: очистка выполняется только при длительном удержании.
+            -- Намеренно пусто: краткий клик показывает подсказку, удержание обрабатывает update.
             action = function(self) end
         })
 
@@ -205,7 +240,10 @@ function FarmShopPhone:getInteractiveElements()
                             id = "history_month_" .. key,
                             rect = rect,
                             enabled = true,
+                            -- Callback toggles month accordion и ограничивает history scroll.
                             action = function(self)
+                                -- Callback заголовка месяца: свернуть/развернуть группу и
+                                -- зажать прокрутку в новых границах списка.
                                 self:toggleHistoryMonth(key)
                                 FarmShopPhone:clampHistoryScroll(maxVisible, #FarmShopPhone:buildHistoryRows())
                             end
@@ -216,7 +254,9 @@ function FarmShopPhone:getInteractiveElements()
                             id = "history_" .. index,
                             rect = rect,
                             enabled = true,
+                            -- Entry row только подсвечивается, действие не требуется.
                             action = function(self)
+                                -- Строка покупки только подсвечивается; действие пустое.
                                 -- Наведение для подсветки - пустое действие.
                             end
                         })
@@ -231,7 +271,8 @@ function FarmShopPhone:getInteractiveElements()
     return elements
 end
 
---- Переводит фокус на элемент по id (если он доступен).
+-- Назначение: найти включённый элемент по id и сделать его текущим keyboard focus.
+-- Возвращает true при совпадении, иначе false; меняет focusIndex.
 function FarmShopPhone:focusById(id)
     local elements = self:getInteractiveElements()
     for index, element in ipairs(elements) do
@@ -243,8 +284,8 @@ function FarmShopPhone:focusById(id)
     return false
 end
 
---- Переводит фокус на следующий логичный шаг после активации элемента.
--- Не перескакиваем к кнопке вызова, пока не выбраны магазин и способ получения.
+-- Назначение: после выбора магазина направить фокус на pickup, после способа получения
+-- на кнопку вызова. id — идентификатор элемента; результата нет, недоступный id игнорируется.
 function FarmShopPhone:afterElementAction(id)
     if id:sub(1, 6) == "store_" then
         self:focusById("pickup")
@@ -253,7 +294,8 @@ function FarmShopPhone:afterElementAction(id)
     end
 end
 
---- Активирует элемент в фокусе. Возвращает true, если действие выполнено.
+-- Назначение: выполнить action текущего включённого элемента в фокусе.
+-- Возвращает false при пустом/disabled элементе, иначе true после callback и переноса фокуса.
 function FarmShopPhone:activateFocus()
     local elements = self:getInteractiveElements()
     local element = elements[self.focusIndex]
@@ -266,7 +308,8 @@ function FarmShopPhone:activateFocus()
     return true
 end
 
---- Шаг фокуса вперёд/назад только по доступным элементам.
+-- Назначение: передвинуть фокус на delta элементов, пропуская disabled controls.
+-- delta обычно +1/-1; циклически обходит список. Нет элементов — focusIndex=0.
 function FarmShopPhone:stepFocus(delta)
     local elements = self:getInteractiveElements()
     if #elements == 0 then
@@ -286,6 +329,8 @@ end
 
 --- Находит элемент под курсором.
 local function elementAt(elements, x, y)
+    -- Параметры: список реестра и координаты. Возвращает index,element первой попавшей
+    -- области либо nil,nil; использует FarmShopPhone:inRect для общей геометрии.
     for index, element in ipairs(elements) do
         local r = element.rect
         if FarmShopPhone:inRect(x, y, r[1], r[2], r[3], r[4]) then
@@ -295,7 +340,14 @@ local function elementAt(elements, x, y)
     return nil, nil
 end
 
+-- Кадровая обработка input: hover, edge detection, press/release мыши, удержание очистки,
+-- колесо, клавиатурная навигация и выбор получения. dt — миллисекунды.
 function FarmShopPhone:updatePhoneInput(dt)
+    -- Назначение: один кадр обработки ввода открытого телефона.
+    -- dt — миллисекунды игрового кадра. Обновляет hover и edge state клавиш; исполняет
+    -- клик при отпускании над той же областью, прокрутку списков, навигацию/активацию,
+    -- выбор fulfillment и длительное удержание очистки истории. Не читает ввод, пока
+    -- открыт оригинальный GUI магазина. Все изменения — только UI state/вызовы методов.
     if not self.phoneOpen or g_gui == nil then
         return
     end

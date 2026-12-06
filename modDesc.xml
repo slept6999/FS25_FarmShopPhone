@@ -1,4 +1,14 @@
 ﻿<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!--
+Манифест мода Farming Simulator 25.
+Файл задаёт версию, метаданные, клавишу, порядок Lua-модулей и префикс локализации.
+Порядок extraSourceFiles существенен: FarmShopPhone.lua создаёт общий singleton;
+следующие модули расширяют его службами, состоянием, поиском магазинов, размещением,
+заказами и финансами; UI/Input загружаются после используемых ими методов.
+translations/lang_<код>.xml поставляет ключи getText(), английский файл — fallback.
+Секция multiplayer отключена; действие FSP_OPEN_PHONE регистрирует игровую команду,
+а фактическую обработку клавиши и overlay выполняют Lua-модули.
+-->
 <modDesc descVersion="113">
 
     <author>slept6999&amp;AI</author>
@@ -26,10 +36,12 @@ Store Deliveries использовался только для изучения
 
     <multiplayer supported="false"/>
 
+    <!-- Действие открытия телефона; Input.lua обрабатывает назначенную клавишу O. -->
     <actions>
         <action name="FSP_OPEN_PHONE" category="ONFOOT"/>
     </actions>
 
+    <!-- Загружать в указанной последовательности: все модули расширяют FarmShopPhone. -->
     <extraSourceFiles>
         <sourceFile filename="src/FarmShopPhone.lua"/>
         <sourceFile filename="src/FarmShopPhoneServices.lua"/>
@@ -45,6 +57,7 @@ Store Deliveries использовался только для изучения
         <sourceFile filename="src/FarmShopPhoneInputBlocker.lua"/>
     </extraSourceFiles>
 
+        <!-- Движок загружает translations/lang_<код>.xml; en используется как fallback. -->
         <l10n filenamePrefix="translations/lang" defaultLanguage="en" />
 
 </modDesc>

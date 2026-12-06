@@ -14,19 +14,17 @@
 --   2. drawPhone()        - отрисовывает оверлей со списком поставщиков, способом
 --      получения и кнопкой вызова; состояния normal/hover/pressed/selected/
 --      disabled/focused.
---   3. openShop()         - открывает штатный интерфейс выбранной точки
---      (VehicleShopDialog, паллетный магазин, WorkshopScreen) либо стандартный
---      ShopMenu для торговых точек-триггеров (ShopTrigger). Общего fallback
---      на чужой ShopMenu нет: если точку открыть не удалось, заказ отменяется.
+--   3. openShop()         - открывает штатный activatable vehicle/pallet buying
+--      interface или ShopMenu для стандартного ShopTrigger. Точка без доступного
+--      интерфейса не открывается: заказ отменяется, чужой ShopMenu не подбирается.
 --   4. Машина состояний заказа (ORDER_STATE): переходы только по подтверждённым
 --      событиям; факт покупки фиксируется реальным созданием объекта
 --      (VehicleLoadingData/PlaceableLoadingData), а не закрытием каталога.
 --      Финансовые события используются только для расчёта платы за доставку.
---   5. Доставка            - для обычного магазина задаётся основная точка
---      g_currentMission.storeSpawnPlaces[1], как в Store Deliveries; для
---      palletBuying нативный PalletSpawner получает область магазина
---      StoreDeliveries с автоматической точкой перед игроком. Паллеты
---      создаёт и размещает игра. Заказ
+--   5. Доставка            - зона вычисляется по позиции персонажа и yaw камеры.
+--      Стандартная покупка перенаправляет primary storeSpawnPlaces; отдельный
+--      palletBuying переносит родные зоны станции и per-fillType списки. Игровые
+--      loading APIs/PalletSpawner создают и размещают товары. Заказ
 --      завершается успехом только после завершения ВСЕХ его загрузок; плата
 --      2.5% списывается при успешном завершении; при выгрузке карты
 --      отложенные платежи не создаются.
@@ -36,10 +34,35 @@
 -- VehicleLoadingData/PlaceableLoadingData; только одиночная игра.
 -------------------------------------------------------------------------------
 
+--[=[
+Подробная карта главного модуля FarmShopPhone.
+Назначение: создать singleton-состояние, тарифы, UI layout и историю; реализовать
+жизненный цикл миссии/телефона, геометрию экрана, подтверждение/нормализацию чека
+и сериализацию истории. Другие файлы FarmShopPhone*.lua расширяют эту таблицу.
+Порядок загрузки задан modDesc.xml: этот файл первый, затем Services, Core, Stores,
+Placement, Shop, Delivery, Finance, Orders, UI, Input и InputBlocker. В конце таблица
+регистрируется как addModEventListener; loadMap/deleteMap — точки жизни миссии.
+Связи подсистем: Stores наполняет stores; Shop выбирает и открывает исходный GUI;
+Delivery/Placement готовят зоны; Orders/Finance создают snapshots и evidence;
+UI/Input читают layout/history и управляют телефоном.
+Игровые API: addModEventListener, ShopTrigger.new, g_currentMission/g_gui,
+savegame XML functions, FSBaseMission.saveSavegame. Hooks на покупки/финансы
+находятся в Orders.lua; render/Overlay API находятся в UI.lua.
+Состояние разделено на: конфигурацию и ORDER_STATE; stores/selection/fulfillment;
+orderToken и подтверждения/ожидания; UI focus/scroll/cache; snapshots/evidence;
+purchaseHistory и month-collapse/scroll cache. Комментарии около групп описывают поля.
+Вход: mission lifecycle, пользовательские действия и события загрузки/финансов.
+Выход: вызовы соседних модулей, сохранение purchase_history.xml только при Save Game,
+исторические записи и UI state. Мод не реализует каталог или ручное создание товаров.
+Только одиночная игра; покупки происходят через оригинальный магазинный интерфейс.
+]=]
+
 FarmShopPhone = {}
 
 
--- Машина состояний заказа (ТЗ s5). Переходы только по подтверждённым событиям.
+-- Перечень строковых состояний автомата заказа; соседние модули сравнивают эти значения
+-- и меняют их через setOrderState(). Отдельные статусы отражают выбор, открытие каталога,
+-- подтверждение создания товара, результат доставки и отмену.
 FarmShopPhone.ORDER_STATE = {
     IDLE                = "IDLE",
     SHOP_SELECTED       = "SHOP_SELECTED",
@@ -55,10 +78,12 @@ FarmShopPhone.ORDER_STATE = {
     COMPLETED           = "COMPLETED"
 }
 FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.IDLE
--- Уникальный идентификатор операции: связывает события создания объектов с заказом.
+-- Поколение/ID заказа; асинхронные callbacks сохраняют значение запуска и игнорируют
+-- события, пришедшие после перехода на следующий orderToken.
 FarmShopPhone.orderToken = 0
 
--- Конфигурация поведения.
+-- UX-конфигурация. Все временные значения заданы в миллисекундах игрового времени,
+-- цветовые массивы — RGBA; history clear hold определяется Input.lua.
 -- Окно подтверждения очистки истории покупок (мс игрового времени).
 FarmShopPhone.HISTORY_CLEAR_CONFIRM_MS = 3000
 FarmShopPhone.HISTORY_CLEAR_HOLD_MS = 1500
@@ -70,7 +95,8 @@ FarmShopPhone.HISTORY_BUTTON_RED_PRESSED = { 0.98, 0.22, 0.18, 1 }
 
 FarmShopPhone.SETTLE_TIMEOUT_MS = 4000     -- окно ожидания реального создания объекта после закрытия каталога
 
--- Признаки покупки и доставки (единый источник истины - только здесь).
+-- Shared financial/order state: финансовые callbacks добавляют сумму, purchase callbacks
+-- подтверждают объекты, а Orders финализирует сессию. Hook booleans предотвращают повторную регистрацию.
 FarmShopPhone.purchaseConfirmed = false
 FarmShopPhone.pendingDelivery = false
 FarmShopPhone.deliveryTotalCharges = 0
@@ -81,7 +107,8 @@ FarmShopPhone.deliveryMaxCharge = 5000
 FarmShopPhone.financeHookInstalled = false
 FarmShopPhone.purchaseHooksInstalled = false
 
--- Константы для проверки безопасности доставки (все пороги - в одном месте).
+-- Центральные параметры геометрии/ограничений доставки; defaultSize передаётся подготовителю,
+-- debug включает диагностические логи, пороги читают safety-checks.
 FarmShopPhone.DELIVERY_SAFETY = {
     debug = false,
     defaultSize = { width = 2.5, length = 3.0, height = 2.0 },
@@ -107,6 +134,8 @@ if ShopTrigger ~= nil and ShopTrigger.new ~= nil and Utils ~= nil
     FarmShopPhone.shopTriggerInterceptorInstalled = true
 
     ShopTrigger.new = Utils.overwrittenFunction(ShopTrigger.new, function(node, superFunc)
+        -- Конструкторный callback: делегирует создание движку и сохраняет созданный
+        -- trigger instance для последующего discoverStores(); возвращает тот же объект.
         local instance = superFunc(node)
 
         if instance ~= nil then
@@ -118,18 +147,18 @@ if ShopTrigger ~= nil and ShopTrigger.new ~= nil and Utils ~= nil
     end)
 end
 
--- Состояние инициализации и жизни мода.
+-- Lifecycle/UI flags: isInitialized отражает карту, phoneOpen — видимость overlay.
 FarmShopPhone.isInitialized = false
 FarmShopPhone.phoneOpen = false          -- телефон открыт
 
--- Список обнаруженных торговых точек и выделенная точка.
+-- stores — записи из Stores.lua; selectedStore — 1-based индекс выбранной записи.
 FarmShopPhone.stores = {}
 FarmShopPhone.selectedStore = 1
 
--- Способ получения заказа: "pickup" (самовывоз) или "delivery" (доставка).
+-- Режим получения текущей операции; openPhone сбрасывает его в pickup.
 FarmShopPhone.fulfillment = "pickup"
 
--- Раскладка телефона в нормализованных координатах экрана.
+-- Геометрия в долях экрана: UI использует её для render, Input для совпадающего hit-test.
 FarmShopPhone.UI = {
     -- Радиус поиска безопасной точки доставки (м). Читается в FarmShopPhoneDelivery.
     deliveryCheckRadius = 3.0,
@@ -156,6 +185,8 @@ FarmShopPhone.UI = {
 -- не могут разойтись при изменении пропорций колонок.
 -- start/span - доли от histHeader.colW; pad - внутренний отступ ячейки.
 FarmShopPhone.HISTORY_COLUMNS = {
+    -- Единая таблица сетки: key=l10n header, start/span=доля ширины, align=выравнивание,
+    -- pad=внутренний отступ, headerSize=размер шрифта. UI использует эти поля для header/data.
     { key = "FSP_UI_HISTORY_STORE",       start = 0.00, span = 0.18, align = "left",   pad = 0.004, headerSize = 0.0120 },
     { key = "FSP_UI_HISTORY_FULFILLMENT", start = 0.18, span = 0.10, align = "left",   pad = 0.002, headerSize = 0.0090 },
     { key = "FSP_UI_HISTORY_AMOUNT",      start = 0.28, span = 0.24, align = "left",   pad = 0.004, headerSize = 0.0120 },
@@ -169,6 +200,9 @@ FarmShopPhone.HISTORY_COLUMNS = {
 --- Единый расчёт геометрии обеих панелей. Используется и отрисовкой (UI), и хит-тестом (Input),
 --- чтобы клики всегда совпадали с видимыми элементами.
 function FarmShopPhone:getUILayout()
+    -- Возвращает таблицу координат левой панели, опциональной истории, controls и заголовков.
+    -- Кэш разделён на shops/history; локальный panel вычисляет frame/screen/inner и полосы.
+    -- Результат читают Input (hit-test) и UI (отрисовка), сам метод не меняет бизнес-состояния.
     local ui = FarmShopPhone.UI
     local isHistory = self.activeTab == "history"
 
@@ -190,7 +224,11 @@ function FarmShopPhone:getUILayout()
         baseX = ui.x
     end
 
+    -- Строит panel layout для px/pw и optional inner width; возвращает координаты
+    -- frame/screen/inner/header/content/footer без побочных эффектов.
     local function panel(px, pw, customInnerW)
+        -- Локальный конструктор геометрии одного экрана: px/pw и необязательная внутренняя
+        -- ширина задают frame, screen, header/content/footer и inner bounds.
         local frameX = px - 0.014
         local frameY = ui.y - 0.012
         local frameW = pw + 0.028
@@ -305,15 +343,16 @@ function FarmShopPhone:getUILayout()
     return layout
 end
 
--- Первая видимая строка списка магазинов (прокрутка).
+-- 1-based индекс первой видимой строки списка магазинов; колесо и keepSelectionVisible меняют его.
 FarmShopPhone.storeScrollOffset = 1
 
---- Возвращает true, если точка находится внутри прямоугольника.
+-- Возвращает включительную проверку попадания (x,y) в rect rx,ry,w,h; используется Input.
 function FarmShopPhone:inRect(x, y, rx, ry, w, h)
     return x >= rx and x <= rx + w and y >= ry and y <= ry + h
 end
 
---- Обрезает строку по символам UTF-8, не разрезая многобайтовые символы.
+-- Ограничивает длину value числом maxChars UTF-8 последовательностей, не отрезая середину
+-- многобайтового кода; при превышении добавляет "...", nil -> "". Не учитывает grapheme clusters.
 function FarmShopPhone:limitUtf8(value, maxChars)
     if value == nil then
         return ""
@@ -389,11 +428,15 @@ FarmShopPhone.shopTriggers = {}
 
 --- Возвращает локализованную строку по имени ключа из modDesc.xml (секция <l10n>).
 function FarmShopPhone:getText(name)
+    -- name — ключ из translations/lang_*.xml. Возвращает g_i18n:getText(name);
+    -- соседние модули используют этот метод для единообразной локализации.
     return g_i18n:getText(name)
 end
 
 --- Расстояние, на которое переместился игрок (для диагностики телепорта).
 function FarmShopPhone:playerMovedDistance(before)
+    -- before — снимок {x,y,z}; возвращает дистанцию в метрах либо -1, если снимка/игрока нет.
+    -- Используется для диагностики нежелательного телепорта при открытии магазина.
     if before == nil then
         return -1
     end
@@ -407,13 +450,19 @@ end
 --- Возвращает текущие мировые координаты локального игрока (x, y, z).
 -- @return таблица {x, y, z} или nil, если игрок недоступен.
 function FarmShopPhone:getPlayerPosition()
+    -- Считывает мировой translation rootNode игрока; возвращает {x,y,z} или nil.
     if g_localPlayer == nil or g_localPlayer.rootNode == nil then
         return nil
     end
     return {getWorldTranslation(g_localPlayer.rootNode)}
 end
 
+-- Инициализация после загрузки карты: восстановить историю, assets/hooks, discovery,
+-- input blocker и начальное состояние заказа IDLE.
 function FarmShopPhone:loadMap()
+    -- Lifecycle callback загрузки миссии: восстанавливает историю, ставит save/finance/
+    -- purchase hooks, загружает UI assets, пересканирует магазины и ставит input blocker.
+    -- Нет аргументов/результата; сбрасывает runtime order flags.
     self.isInitialized = true
     self.phoneOpen = false
     self.activeTab = "shops"
@@ -446,6 +495,8 @@ end
 -------------------------------------------------------------------------------
 
 function FarmShopPhone:deleteMap()
+    -- Lifecycle callback выгрузки миссии: снимает собственные wrappers, удаляет UI assets,
+    -- очищает заказ/списки и возвращает управление игроку. Не списывает отложенные платежи.
     -- Снимаем диагностическую обёртку до прочей очистки.
     if FarmShopPhoneInputBlocker ~= nil then
         FarmShopPhoneInputBlocker:uninstall()
@@ -471,7 +522,12 @@ function FarmShopPhone:deleteMap()
     self:unlockPlayerInput()
 end
 
+-- Переключает overlay; новое открытие пересканирует магазины и фокусирует выбор,
+-- закрытие возвращает управление игроку и не сбрасывает активный заказ.
 function FarmShopPhone:openPhone()
+    -- Открывает/закрывает overlay с проверками миссии, guided tour, магазина и spawn queue.
+    -- Новое открытие сбрасывает режим на pickup, пересканирует stores, ставит фокус и блокирует
+    -- управление/cursor; повторный вызов закрывает телефон. Результата нет.
     if g_currentMission == nil or g_gui == nil then
         return
     end
@@ -538,6 +594,8 @@ end
 
 --- Закрывает телефон (оверлей). Не трогает активный заказ.
 function FarmShopPhone:closePhone()
+    -- Закрывает только телефонный overlay и возвращает ввод/cursor/control игроку;
+    -- не завершает и не сбрасывает активный заказ.
     self.phoneOpen = false
     -- Разблокируем движение при закрытии телефона
     if g_localPlayer ~= nil then
@@ -549,6 +607,8 @@ end
 
 --- Принудительно отменяет текущий заказ и очищает контекст.
 function FarmShopPhone:abortOrder(reason)
+    -- Завершает сессию по причине reason: пытается восстановить зоны сразу или ставит
+    -- отложенное восстановление, очищает контекст и фиксирует CANCELLED.
     print("[FarmShopPhone][Order] Order cancelled: " .. tostring(reason))
     if FarmShopPhonePlacement ~= nil then
         if FarmShopPhonePlacement.restoreIfIdle() then
@@ -564,6 +624,9 @@ end
 -- Если предыдущий snapshot ещё ждёт свои объекты - дописываем цену туда,
 -- чтобы одна транзакция с несколькими списаниями дала одну запись.
 function FarmShopPhone:openPurchaseSnapshot(price)
+    -- Создаёт/переиспользует snapshot финансовой транзакции. price — сумма списания;
+    -- если объекты ещё не пришли, агрегирует сумму; если объекты пришли первыми, закрывает
+    -- этот snapshot ценой. Возвращает таблицу snapshot.
     self.purchaseSnapshots = self.purchaseSnapshots or {}
     local last = self.purchaseSnapshots[#self.purchaseSnapshots]
     if last ~= nil and not last.closed then
@@ -594,6 +657,9 @@ end
 
 --- Привязывает созданные объекты к открытой покупке, а не создаёт новую запись.
 function FarmShopPhone:attachPurchaseObjects(items, count)
+    -- Прикрепляет объектные свидетельства к последнему незакрытому snapshot или создаёт
+    -- нулевой fallback, если финансового события не было. Обновляет objectsCount/hasObjects,
+    -- возвращает snapshot.
     self.purchaseSnapshots = self.purchaseSnapshots or {}
     local snap = nil
     for i = #self.purchaseSnapshots, 1, -1 do
@@ -622,6 +688,8 @@ end
 --- Распределяет комиссию доставки пропорционально сумме покупок.
 -- Плата за звонок относится к звонку и пишется только в первую запись.
 function FarmShopPhone:splitFeesAcrossSnapshots(snapshots, deliveryAmt, callAmt)
+    -- Размещает общие delivery/call комиссии только в первой строке, continuation ставит
+    -- на следующих. Аргументы — массив snapshot и две суммы; мутирует массив, ничего не возвращает.
     -- Доставка и звонок - две платы за весь сеанс звонка, а не за каждую строку.
     -- Первая строка несёт полную сумму, остальные помечаются как продолжение.
     for i, snap in ipairs(snapshots or {}) do
@@ -636,6 +704,9 @@ end
 -- Вход: rawLoads - снимки загрузок purchaseSnapshots; financeData - суммы комиссий.
 -- Каждый snapshot соответствует покупке в открытом каталоге и остаётся отдельной строкой.
 function FarmShopPhone:normalizePurchase(rawLoads, financeData)
+    -- Переводит сырые snapshots в историю: группирует товары по имени+упаковке, рассчитывает
+    -- quantity/price/store/time и общую комиссию (сервисная функция либо fallback).
+    -- financeData={delivery,call}; возвращает массив PurchaseEntry.
     local entries = {}
     local stamps = { self:getCurrentGameTime() }
 
@@ -646,7 +717,10 @@ function FarmShopPhone:normalizePurchase(rawLoads, financeData)
         local primaryName = snap.itemName or first.name or "unknown"
         local grouped, groupOrder = {}, {}
 
+        -- Группирует одинаковые имя+упаковку и суммирует количество в стабильном порядке.
         local function addItem(itemName, unit, quantity)
+            -- Локальная агрегация имени и упаковки: добавляет новую группу в стабильном порядке
+            -- или увеличивает count существующей; пустое имя заменяется primaryName.
             if itemName == nil or itemName == "" then
                 itemName = primaryName
             end
@@ -734,6 +808,9 @@ end
 
 --- Добавляет запись о завершённой покупке в историю и сохраняет.
 function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
+    -- Добавляет одну запись в память из snapshot или из текущих evidence; сгруппировывает
+    -- повторяющиеся товары/упаковки, ставит дату, fees, количества и sessionOrderId.
+    -- Инвалидирует UI cache; файл не пишет до Save Game.
     if not self.orderSettled and snapshot == nil then
         return
     end
@@ -825,6 +902,9 @@ end
 --- Возвращает игровое время: год, месяц, день, час, минуту.
 -- FS25: g_currentMission.environment даёт day, month, year, hour, minute.
 function FarmShopPhone:getCurrentGameTime()
+    -- Возвращает year,month,day,hour,minute из environment. currentPeriod трактуется как
+    -- one-based period с марта (1=март, 7=сентябрь); daysPerPeriod не участвует в месяце.
+    -- При отсутствии полей использует методы getYear/getMonth/getDay или безопасный fallback.
     local env = g_currentMission ~= nil and g_currentMission.environment or nil
     if env ~= nil then
         local year = tonumber(env.currentYear or env.year)
@@ -862,6 +942,8 @@ end
 -- FSBaseMission.saveSavegame - проверенный в FS25 паттерн (так сохраняет StoreDeliveries).
 -- FSCareerMissionInfo.saveToXMLFile не подходит: при выходе с сохранением он не вызывается.
 function FarmShopPhone:installSaveHook()
+    -- Идемпотентно добавляет сохранение истории к FSBaseMission.saveSavegame.
+    -- Если API отсутствует, пишет предупреждение и оставляет историю только в памяти.
     if self.saveHookInstalled then
         return
     end
@@ -873,6 +955,7 @@ function FarmShopPhone:installSaveHook()
     FSBaseMission.saveSavegame = Utils.appendedFunction(
         FSBaseMission.saveSavegame,
         function()
+            -- Callback Save Game: сериализует актуальную историю в каталог текущего слота.
             FarmShopPhone:savePurchaseHistory()
         end)
     self.saveHookInstalled = true
@@ -885,6 +968,7 @@ FarmShopPhone.historyScrollOffset = 0
 
 --- Возвращает локализованное название месяца.
 function FarmShopPhone:getMonthName(month)
+    -- Ограничивает номер календарного месяца диапазоном 1..12 и возвращает l10n-ключ.
     local m = math.max(1, math.min(12, math.floor(tonumber(month) or 1)))
     return FarmShopPhone:getText("FSP_UI_MONTH_" .. m)
 end
@@ -892,6 +976,8 @@ end
 --- Перестраивает плоский список истории в группы по месяцам.
 -- Возвращает массив строк {kind="month"|"entry", key, entry, index, label}.
 function FarmShopPhone:buildHistoryRows()
+    -- Группирует purchaseHistory по YYYY-MM, суммирует месяцы и строит плоские header/entry
+    -- rows для UI. Раскрытие управляет historyCollapsed; результат кешируется revision-ом.
     self.historyRevision = self.historyRevision or 0
     if self.historyRowsCache ~= nil and self.historyRowsRevision == self.historyRevision then
         return self.historyRowsCache
@@ -943,23 +1029,30 @@ end
 
 --- Переключает раскрытие месяца.
 function FarmShopPhone:toggleHistoryMonth(key)
+    -- Инвертирует свёрнутость группы key (YYYY-MM) и увеличивает historyRevision для cache miss.
     self.historyCollapsed[key] = not (self.historyCollapsed[key] == true)
     self.historyRevision = (self.historyRevision or 0) + 1
 end
 
 --- Ограничивает смещение прокрутки истории.
 function FarmShopPhone:clampHistoryScroll(maxVisible, totalRows)
+    -- Ограничивает нулевой historyScrollOffset допустимым диапазоном, заданным количеством
+    -- видимых и общим числом строк. Не меняет сами записи.
     local maxOffset = math.max(0, (totalRows or 0) - (maxVisible or 1))
     self.historyScrollOffset = math.max(0, math.min(maxOffset, self.historyScrollOffset or 0))
 end
 
 --- Разбивает текст по словам на строки (FS25 renderText не умеет wordWrap).
 function FarmShopPhone:wrapTextByChars(value, maxChars)
+    -- Разбивает товарные подписи по словам на строки длиной до maxChars UTF-8 code points;
+    -- очень длинные слова разрезаются. Возвращает массив хотя бы из одной строки.
     local text = tostring(value or "")
     local words = {}
     for word in text:gmatch("%S+") do table.insert(words, word) end
     local lines, current = {}, ""
+    -- Считает UTF-8 code points для контроля максимальной длины строки.
     local function utfLen(s)
+        -- Подсчитывает UTF-8 кодовые точки в строке для проверки ширины строк.
         local n = 0
         for _ in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do n = n + 1 end
         return n
@@ -994,6 +1087,8 @@ end
 -- Используется штатный механизм FS25 (createXMLFile/saveXMLFile), а не require "json":
 -- модуль json в FS25 недоступен как Lua-модуль, из-за чего запись молча не происходила.
 function FarmShopPhone:savePurchaseHistory()
+    -- Записывает purchaseHistory в purchase_history.xml текущего сейва штатными XML API.
+    -- Нет результата; невалидная папка/ошибка логируется, запись не создаётся в другом слоте.
     local key = "purchaseHistory"
     local dir = FarmShopPhone:getSavegameDirectoryPath()
     if dir == nil or dir == "" then
@@ -1044,6 +1139,8 @@ end
 --- Загружает историю покупок из папки сохранения игры (purchase_history.xml).
 -- Отсутствующий/битый файл не считается ошибкой: стартуем с пустой историей.
 function FarmShopPhone:loadPurchaseHistory()
+    -- Загружает XML в типизированные entries; повреждение/отсутствие даёт пустую историю.
+    -- Исправляет известные legacy даты эвристикой, меняет historyRevision, возвращает bool.
     self.historyRevision = (self.historyRevision or 0) + 1
     local key = "purchaseHistory"
     local dir = FarmShopPhone:getSavegameDirectoryPath()
@@ -1157,6 +1254,7 @@ end
 
 --- Очищает историю покупок.
 function FarmShopPhone:clearPurchaseHistory()
+    -- Очищает память и инвалидирует UI rows; диск обновится только при следующем save hook.
     -- Очистка тоже только в памяти; на диск попадёт при следующем сохранении игры.
     self.purchaseHistory = {}
     self.historyRevision = (self.historyRevision or 0) + 1
@@ -1168,6 +1266,8 @@ end
 -- сохранения из missionInfo.savegameIndex (а не хардкод savegame1, иначе история
 -- попадала бы в чужой слот при игре в savegame2/3/4).
 function FarmShopPhone:getSavegameDirectoryPath()
+    -- Возвращает directory активного сейва из missionInfo, запасной путь строит по index;
+    -- нормализует separators и убирает конечные slash. Если путь неизвестен — nil.
     local info = g_currentMission ~= nil and g_currentMission.missionInfo or nil
     local dir = nil
     if info ~= nil then

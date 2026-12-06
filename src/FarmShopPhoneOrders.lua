@@ -1,7 +1,25 @@
 ﻿-- FarmShopPhoneOrders.lua — модуль FS25 Farm Shop Phone.
 -- Использует общий объект FarmShopPhone, не создаёт своё состояние заказа.
 
+--[=[
+Файл: FarmShopPhoneOrders.lua
+Назначение: связать игровые загрузки объектов, финансовые события и историю с активной
+сессией заказа, а затем завершить её только по проверенным результатам.
+Подсистема: учёт покупки/доставки. Shop начинает сессию; Finance списывает комиссии;
+Placement обслуживает зоны; FarmShopPhone.lua хранит состояние и историю.
+Игровые точки: BuyVehicleData.buy/setLoadingPlace для компактной зоны обычных покупок,
+VehicleLoadingData.load и PlaceableLoadingData.load подтверждают создание объектов,
+FarmStats.changeFinanceStats сообщает цену, GUI visibility определяет закрытие каталога.
+Данные: orderToken, orderActive/orderSettled, storeItem/loadData, callback objects,
+customParameters, финансовые типы, состояние очередей PalletSpawner и баланс фермы.
+Выход: purchaseSnapshots/evidence*, order states/history entries, fee/refund notifications,
+ожидание и восстановление spawn-зон. Модуль не формирует каталог и не создаёт товар вручную.
+Компактный hook относится к BuyVehicleData; отдельный palletBuying путь обслуживает PalletSpawner.
+]=]
+
+-- Возвращает локализованную строку по ключу для UI/финансовых уведомлений.
 local function getText(name)
+    -- Возвращает локализованную строку по ключу; accessor оставлен в общем стиле модулей.
     return g_i18n:getText(name)
 end
 
@@ -9,9 +27,14 @@ FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS = 1500
 
 local deliveryUsedPlaces = {}
 local deliveryUsedPlacesToken = nil
+-- Общая таблица занятых мест для товаров одного заказа и токен её поколения; на новый
+-- orderToken таблица сбрасывается, чтобы прошлый заказ не резервировал клетки.
 
 local function callWithCompactDeliveryPlacement(superFunc, buyData, storePlaces, usedStorePlaces,
         callback, callbackTarget, callbackArguments)
+    -- Временный адаптер подтверждённого BuyVehicleData.buy: delivery заказа получает одну
+    -- точку игрока и штатный fit по реальным габаритам; остальные покупки проходят без изменений.
+    -- Сохраняет/восстанавливает VehicleLoadingData.setLoadingPlace даже при Lua-ошибке.
     local mission = g_currentMission
     if FarmShopPhone.fulfillment ~= "delivery" or not FarmShopPhone.orderActive
             or FarmShopPhone.orderStore == nil or FarmShopPhone.orderStore.kind == "palletBuying"
@@ -60,7 +83,9 @@ local function callWithCompactDeliveryPlacement(superFunc, buyData, storePlaces,
     return unpack(results)
 end
 
---- Устанавливает перехват статистики финансов для начисления платы за доставку.
+-- Один раз подписывает FarmStats.changeFinanceStats через appendedFunction. Сигнатура
+-- callback может включать self; разбирает amount/statType и передаёт их handleFinanceStats.
+-- Аргумент self; результата нет, при недоступном API выводит предупреждение.
 function FarmShopPhone:installFinanceHook()
     if self.financeHookInstalled or FarmStats == nil or FarmStats.changeFinanceStats == nil then
         if not self.financeHookInstalled then
@@ -74,6 +99,8 @@ function FarmShopPhone:installFinanceHook()
     -- Соглашение вызова changeFinanceStats различается (метод с self или статическая
     -- функция), поэтому аргументы разбираем устойчиво по их типам.
     FarmStats.changeFinanceStats = Utils.appendedFunction(FarmStats.changeFinanceStats, function(...)
+        -- Callback события финансов: извлечь параметры обеих наблюдаемых форм сигнатуры;
+        -- исходный FarmStats callback сохраняется appendedFunction.
         local args = {...}
         local amount, statType
         if type(args[1]) == "number" then
@@ -92,6 +119,8 @@ end
 -------------------------------------------------------------------------------
 
 local function expectedLoadQuantity(loadData)
+    -- Возвращает ожидаемое количество загружаемых единиц: MIP wrapper=0,
+    -- multipleItemPurchaseAmount>0 округляется вниз, обычная загрузка=1.
     if loadData == nil then return 1 end
     local filename = loadData.storeItem ~= nil and loadData.storeItem.xmlFilename or ""
     if string.lower(tostring(filename)):find("_mip%.xml", 1, false) ~= nil then
@@ -103,7 +132,8 @@ local function expectedLoadQuantity(loadData)
     return 1
 end
 
---- Регистрирует операцию загрузки объекта, запущенную внутри текущего заказа.
+-- Регистрирует loadData с текущим orderToken ровно один раз и увеличивает pendingLoadCount.
+-- nil игнорируется; expectedLoads получает ожидаемое количество для контроля частичных заказов.
 function FarmShopPhone:registerPendingLoad(loadData)
     if loadData == nil then
         return
@@ -119,7 +149,8 @@ function FarmShopPhone:registerPendingLoad(loadData)
     end
 end
 
---- Отмечает завершение операции загрузки; возвращает true, если это был груз заказа.
+-- Удаляет регистрацию loadData только при совпадении token; pendingLoadCount не опускается
+-- ниже нуля. Возвращает true при снятой записи, иначе false.
 function FarmShopPhone:unregisterPendingLoad(loadData, loadToken)
     if self.pendingLoads == nil or loadData == nil then
         return false
@@ -133,7 +164,8 @@ function FarmShopPhone:unregisterPendingLoad(loadData, loadToken)
     return false
 end
 
---- Можно ли завершать заказ: каталог был открыт модом и уже закрыт.
+-- Проверяет активность, catalogOpenedByUs, незавершённость заказа и закрытие GUI.
+-- Возвращает bool; не меняет состояние и предотвращает раннее уведомление поверх магазина.
 function FarmShopPhone:canSettleOrder()
     if self.orderSettled or not self.orderActive then
         return false
@@ -147,7 +179,8 @@ function FarmShopPhone:canSettleOrder()
     return true
 end
 
---- Вызывается после завершения каждой зарегистрированной загрузки.
+-- После callback загрузки завершает накопленную ошибку либо запускает финализацию,
+-- когда все loads учтены, покупка подтверждена и каталог закрыт. Результата нет.
 function FarmShopPhone:onPendingLoadFinished()
     -- Неудача размещения и все загрузки завершены: безопасно завершаем заказ ошибкой.
     if self.deliveryFailure ~= nil and self.orderActive and not self.orderSettled
@@ -165,10 +198,9 @@ function FarmShopPhone:onPendingLoadFinished()
     end
 end
 
---- true, если загрузка была запущена именно в рамках текущего заказа.
---- Устанавливает хуки на классы загрузки FS25: покупка подтверждается только
--- при фактическом создании объекта (VehicleLoadingData/PlaceableLoadingData),
--- а не по финансовому событию.
+-- Идемпотентно устанавливает hooks BuyVehicleData.buy, VehicleLoadingData.load и
+-- PlaceableLoadingData.load. Фактическое создание объекта подтверждает покупку; финансы
+-- служат только учётом цены. Требует Utils.overwrittenFunction; результата нет.
 function FarmShopPhone:installPurchaseHooks()
     if self.purchaseHooksInstalled then
         return
@@ -185,6 +217,7 @@ function FarmShopPhone:installPurchaseHooks()
         BuyVehicleData.buy = Utils.overwrittenFunction(BuyVehicleData.buy,
                 function(buyData, superFunc, storePlaces, usedStorePlaces,
                         callback, callbackTarget, callbackArguments)
+            -- Callback покупки: временно ограничивает загрузку одной зоной только для delivery.
             return callWithCompactDeliveryPlacement(superFunc, buyData,
                 storePlaces, usedStorePlaces, callback, callbackTarget, callbackArguments)
         end)
@@ -197,6 +230,7 @@ function FarmShopPhone:installPurchaseHooks()
         local vehicleOkState = VehicleLoadingState.OK
         VehicleLoadingData.load = Utils.overwrittenFunction(VehicleLoadingData.load,
                 function(loadData, superFunc, callback, callbackTarget, callbackArguments)
+            -- Wrapper VehicleLoadingData.load: фиксирует token/pending и оборачивает async callback.
             -- Связываем операцию загрузки с заказом, активным на момент её старта.
             local belongsToOrder = false
             local loadToken = FarmShopPhone.orderToken
@@ -206,6 +240,8 @@ function FarmShopPhone:installPurchaseHooks()
             end
 
             local wrapped = function(cbTarget, objects, loadingState, cbArgs)
+                -- Async callback: регистрирует созданные объекты только при OK, вызывает
+                -- исходный callback и снимает pending даже если объектный обработчик ошибся.
                 if belongsToOrder and loadToken == FarmShopPhone.orderToken
                         and loadingState == vehicleOkState and objects ~= nil and #objects > 0 then
                     local ok = pcall(FarmShopPhone.onOrderObjectsCreated, FarmShopPhone, objects, loadData)
@@ -232,6 +268,7 @@ function FarmShopPhone:installPurchaseHooks()
         local placeableOkState = PlaceableLoadingState.OK
         PlaceableLoadingData.load = Utils.overwrittenFunction(PlaceableLoadingData.load,
                 function(loadData, superFunc, callback, callbackTarget, callbackArguments)
+            -- Wrapper PlaceableLoadingData.load: та же привязка к заказу для строений/производств.
             local belongsToOrder = false
             local loadToken = FarmShopPhone.orderToken
             if FarmShopPhone.orderActive and not FarmShopPhone.orderSettled then
@@ -240,6 +277,8 @@ function FarmShopPhone:installPurchaseHooks()
             end
 
             local wrapped = function(cbTarget, result, loadingState, cbArgs)
+                -- Async callback: приводит одиночный/списочный placeable к массиву,
+                -- передаёт результат заказу и затем завершает pending load.
                 if belongsToOrder and loadToken == FarmShopPhone.orderToken then
                     -- Движок может передать один объект или таблицу — приводим к списку.
                     local list = {}
@@ -277,7 +316,8 @@ function FarmShopPhone:installPurchaseHooks()
 
 end
 
---- Определяет тип упаковки по имени файла/типу товара.
+-- Классифицирует basename входной строки как bigbag/pallet/bag/piece. Путь каталога
+-- намеренно исключён; неизвестный предмет считается piece. Возвращает строку категории.
 local function detectPackageFromText(value)
     local lower = string.lower(tostring(value or ""))
     -- Только имя файла: каталог "objects/pallets/" не должен превращать мешок в паллету.
@@ -288,13 +328,18 @@ local function detectPackageFromText(value)
     return "piece"
 end
 
+-- Классифицирует объект по typeName/configFileName, если имя файла не дало тип упаковки.
 local function detectPackageType(object)
+    -- По typeName/configFileName игрового объекта определяет тип упаковки через общий parser.
+    -- Собирает typeName и configFileName игрового объекта и делегирует классификацию;
+    -- возвращает категорию упаковки, используется при недостаточном имени файла.
     local text = tostring(object ~= nil and object.typeName or "")
         .. " " .. tostring(object ~= nil and object.configFileName or "")
     return detectPackageFromText(text)
 end
 
---- Количество купленных единиц из конфигурации покупки FS25.
+-- Читает multipleItemPurchaseAmount из configurations/boughtConfigurations; возвращает
+-- положительное целое или nil, если параметр не задан/невалиден.
 local function getLoadQuantity(loadData)
     local configs = loadData ~= nil and (loadData.configurations or loadData.boughtConfigurations) or nil
     if configs == nil then
@@ -311,6 +356,11 @@ end
 -- Не завершает заказ сразу: в одном открытом каталоге игрок может купить
 -- несколько позиций, поэтому доказательства накапливаются до закрытия каталога.
 function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
+    -- Учёт подтверждённого создания. objects — список созданных игровых объектов,
+    -- loadData — источник/configuration/customParameters. Извлекает имя/количество/упаковку,
+    -- связывает объекты с финансовым snapshot, дедуплицирует парные загрузки техники и
+    -- стандартных паллет, но оставляет каждый мешок/PalletSpawner-палету отдельной единицей.
+    -- Накопленные evidence/deliveredLoads и purchaseConfirmed читаются финализатором/историей.
     if not self.orderActive or self.orderSettled then
         return
     end
@@ -509,9 +559,9 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     end
 end
 
---- Завершает заказ после закрытия каталога.
--- Успех подтверждается только при завершении ВСЕХ загрузок заказа:
--- иначе часть товара могла ещё не появиться.
+-- Выдерживает безопасное окно после закрытия каталога, ожидает VehicleLoadingData и
+-- очередь PalletSpawner, затем восстанавливает исходные spawn areas. dt в миллисекундах;
+-- активный GUI и незавершённые очереди сбрасывают/перезапускают таймер.
 function FarmShopPhone:processPalletSpawnRestore(dt)
     if self.restoreTimer == nil or self.restoreTimer <= 0 then
         return
@@ -535,7 +585,12 @@ function FarmShopPhone:processPalletSpawnRestore(dt)
     end
 end
 
+-- Финализирует сессию после закрытия каталога и всех загрузок: определяет цену, списывает
+-- delivery fee, нормализует snapshot в history и очищает order evidence.
 function FarmShopPhone:finalizeOrderSuccess()
+    -- Финализирует успешную сессию только после закрытия каталога и всех async loads.
+    -- При placement failure вызывает failure path; иначе получает цену из event/balance delta,
+    -- списывает delivery fee, строит нормализованные history entries и очищает evidence.
     if self.orderSettled then
         return
     end
@@ -624,7 +679,8 @@ function FarmShopPhone:finalizeOrderSuccess()
     FarmShopPhone.deliveryTotalCharges = 0
 end
 
---- Страховочный таймаут ожидания загрузок: не дождались — не заявляем успешную доставку.
+-- Страховочный таймаут: если покупка подтверждалась, но loads не закончились,
+-- устанавливает loads_timeout и завершает заказ как ошибку, не заявляя успех.
 function FarmShopPhone:settleDeliveryInconclusive()
     if self.orderSettled or not FarmShopPhone.purchaseConfirmed then
         return
@@ -635,7 +691,9 @@ function FarmShopPhone:settleDeliveryInconclusive()
     self:settleDeliveryFailure()
 end
 
---- Неудача размещения купленного товара.
+-- Обрабатывает отказ размещения: при частично созданных товарах ждёт итогового расчёта,
+-- при ещё активных loads ждёт callback, иначе немедленно завершает неудачу.
+-- reason сохраняется для диагностики; повторную покупку не инициирует.
 function FarmShopPhone:onDeliveryPlacementFailed(reason)
     if not self.orderActive or self.orderSettled then
         return
@@ -664,7 +722,9 @@ function FarmShopPhone:onDeliveryPlacementFailed(reason)
     self:settleDeliveryFailure()
 end
 
---- Безопасное завершение заказа ошибкой размещения.
+-- Закрывает ошибочную/частичную доставку, уведомляет игрока, пропорционально возвращает
+-- оплату за недоставленные единицы (если можно определить farmId) и сохраняет историю.
+-- Изменяет orderSettled/orderActive/evidence/partial counters; двойной refund блокирует флаг.
 function FarmShopPhone:settleDeliveryFailure()
     if self.orderSettled or self.deliveryFailure == nil then
         return
@@ -738,7 +798,12 @@ FarmShopPhone.PURCHASE_STAT_TYPES = {
     purchaseSaplings = true
 }
 
+-- Фильтрует финансовые события и копит только подтверждённые категории расходов текущего
+-- заказа; на delivery их сумма становится базой комиссии. Не подтверждает факт покупки.
 function FarmShopPhone:handleFinanceStats(amount, statType)
+    -- Учитывает только отрицательные расходы активного заказа и типы из PURCHASE_STAT_TYPES.
+    -- Исключает animal screen для statType=other; создаёт snapshot и копит delivery base,
+    -- но само финансовое событие не считается подтверждением созданного товара.
     if not self.orderActive or self.orderSettled then
         return
     end
@@ -773,7 +838,8 @@ function FarmShopPhone:handleFinanceStats(amount, statType)
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_PENDING)
 end
 
---- Повторно задаёт общую точку спавна Store Deliveries по текущей позиции игрока.
+-- Пересчитывает deliveryTarget и повторно применяет Placement для текущего игрока.
+-- Возвращает false при неверном режиме/API/ошибке или true при успехе; обновляет deliveryAnchor.
 function FarmShopPhone:refreshDeliveryPlacement()
     if self.fulfillment ~= "delivery" or self.orderStore == nil or FarmShopPhonePlacement == nil then
         return false
@@ -795,7 +861,12 @@ function FarmShopPhone:refreshDeliveryPlacement()
     return true
 end
 
+-- Покадрово ведёт input blocker, GUI session, подтверждения, отложенные проверки баланса,
+-- таймауты ожиданий, доступность магазинов и восстановление зон. dt — игровые миллисекунды.
 function FarmShopPhone:update(dt)
+    -- Кадровый координатор модуля: обновляет блокировщик, клавишу O и ввод; отслеживает
+    -- открытие/закрытие каталога, проверяет отложенные балансы, settle/load таймауты,
+    -- доступность магазинов и restoreTimer паллетного спавнера. dt — миллисекунды.
     -- Блокировщик проверяет, закрылся ли ShopMenu минуя changeScreen.
     if FarmShopPhoneInputBlocker ~= nil and FarmShopPhoneInputBlocker.update ~= nil then
         FarmShopPhoneInputBlocker:update(dt)
@@ -925,7 +996,10 @@ function FarmShopPhone:update(dt)
     self:processPalletSpawnRestore(dt)
 end
 
+-- Listener draw entrypoint; делегирует отрисовку UI-модулю drawPhone().
 function FarmShopPhone:draw()
+    -- Точка входа listener draw; делегирует визуальную работу FarmShopPhoneUI:drawPhone().
+    -- Возврата нет, модель данных не меняется.
     self:drawPhone()
 end
 

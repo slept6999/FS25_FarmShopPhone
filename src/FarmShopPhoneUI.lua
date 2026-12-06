@@ -1,7 +1,21 @@
--- FarmShopPhoneUI.lua - модуль интерфейса FS25 Farm Shop Phone.
--- Использует общий объект FarmShopPhone.
+--[=[
+Файл: FarmShopPhoneUI.lua
+Назначение: отрисовать телефон, список поставщиков, переключатели и журнал покупок.
+Подсистема: визуальный слой; геометрию предоставляет FarmShopPhone:getUILayout,
+а интерактивные прямоугольники и действия — FarmShopPhoneInput:getInteractiveElements.
+Зависимости: общее состояние/локализация из FarmShopPhone.lua, история из того же ядра,
+интерактивная навигация и список магазинов из Input/Stores.
+Игровые API: Overlay, Utils.getFilename, renderText, setText*, drawFilledRect,
+RenderText alignments, g_screenAspectRatio, HUD notifications, g_i18n.
+Входные данные: phoneOpen, uiAssets, выбранный магазин, tab, history rows/scroll,
+hover/pressed/focus и таблицы UI layout. Функции не меняют финансы и объекты игры.
+Загрузка/удаление текстур управляет ресурсами; drawPhone вызывается каждый кадр,
+прочие renderer helpers вызываются из него и переводят данные в графические команды.
+]=]
 
---- Загружает текстуры интерфейса из папки мода (палитра UI Kit).
+-- Создаёт Overlay для каждого DDS в ui/textures. Возвращает true, если весь набор
+-- доступен, false при недоступных API/ошибке хотя бы одной текстуры; повторный вызов
+-- возвращает текущий uiAssetsReady. Создаёт self.uiAssets для последующего удаления.
 function FarmShopPhone:loadUiAssets()
     if self.uiAssets ~= nil then
         return self.uiAssetsReady
@@ -42,7 +56,8 @@ function FarmShopPhone:loadUiAssets()
     return loaded
 end
 
---- Освобождает загруженные текстуры интерфейса.
+-- Удаляет overlays из self.uiAssets и сбрасывает ссылку/флаг готовности; нет результата.
+-- Если набор не создан, безопасно завершает работу. Вызывается при выгрузке мода.
 function FarmShopPhone:deleteUiAssets()
     if self.uiAssets == nil then
         return
@@ -59,7 +74,8 @@ function FarmShopPhone:deleteUiAssets()
 end
 
 
---- Рисует текстуру из UI Kit в заданных нормализованных координатах.
+-- Рисует overlay name в нормализованном прямоугольнике x/y/w/h. Возвращает false,
+-- если ресурс отсутствует, иначе true после render(); вызывается всеми секциями UI.
 function FarmShopPhone:drawTexture(name, x, y, w, h)
     local overlay = self.uiAssets ~= nil and self.uiAssets[name] or nil
     if overlay == nil or overlay.overlayId == 0 then
@@ -72,7 +88,8 @@ function FarmShopPhone:drawTexture(name, x, y, w, h)
     return true
 end
 
---- Поддерживает выбранную строку в видимой области списка.
+-- Сдвигает storeScrollOffset, чтобы selectedStore был внутри числа видимых UI.rows.
+-- Нет результата; меняет только прокрутку списка.
 function FarmShopPhone:keepSelectionVisible()
     local rows = FarmShopPhone.UI.rows
     if self.selectedStore < self.storeScrollOffset then
@@ -82,7 +99,8 @@ function FarmShopPhone:keepSelectionVisible()
     end
 end
 
---- Рисует квадратную иконку с учётом соотношения сторон экрана.
+-- Рисует квадратную иконку name в x/y с заданной высотой size; компенсирует aspect
+-- отношением ширины size/aspect. Возвращает результат drawTexture.
 function FarmShopPhone:drawIconSquare(name, x, y, size)
     local aspect = g_screenAspectRatio or (16.0 / 9.0)
     return self:drawTexture(name, x, y, size / aspect, size)
@@ -92,6 +110,8 @@ end
 -- В FS25 вертикальное выравнивание задаётся отдельно от горизонтального
 -- (см. dataS/scripts/gui/base/ButtonOverlay.lua:120-148).
 function FarmShopPhone:drawCenteredText(value, x, y, w, h, size, r, g, b, a)
+    -- value — текст; x/y/w/h — прямоугольник; size и RGBA — стиль. Рисует по центру,
+    -- временно настраивает RenderText и затем восстанавливает alignment/color defaults.
     setTextColor(r, g, b, a)
     setTextAlignment(RenderText.ALIGN_CENTER)
     setTextVerticalAlignment(RenderText.VERTICAL_ALIGN_MIDDLE)
@@ -104,6 +124,8 @@ end
 
 --- Рендерит текст, выровненный по левому краю с вертикальным центрированием.
 function FarmShopPhone:drawLeftAlignedText(value, x, y, w, h, size, r, g, b, a)
+    -- Та же сигнатура, что drawCenteredText; привязывает текст к левому краю и центру
+    -- по вертикали. Возврата нет, состояние рендерера восстанавливается.
     setTextColor(r, g, b, a)
     setTextAlignment(RenderText.ALIGN_LEFT)
     setTextVerticalAlignment(RenderText.VERTICAL_ALIGN_MIDDLE)
@@ -115,6 +137,8 @@ end
 
 --- Рендерит текст, выровненный по правому краю с вертикальным центрированием.
 function FarmShopPhone:drawRightAlignedText(value, x, y, w, h, size, r, g, b, a)
+    -- Та же сигнатура, что drawCenteredText; привязывает текст к правому краю и центру
+    -- по вертикали. Возврата нет, состояние рендерера восстанавливается.
     setTextColor(r, g, b, a)
     setTextAlignment(RenderText.ALIGN_RIGHT)
     setTextVerticalAlignment(RenderText.VERTICAL_ALIGN_MIDDLE)
@@ -126,12 +150,18 @@ end
 
 --- Подпись типа упаковки для колонки истории.
 local PACKAGE_KEYS = {
+    -- Соответствие стабильных package type из истории локализационным ключам.
+    -- Неизвестный тип не теряется: packageLabel вернёт его как исходный текст.
     bag = "FSP_UI_PACKAGE_BAG",
     pallet = "FSP_UI_PACKAGE_PALLET",
     bigbag = "FSP_UI_PACKAGE_BIGBAG",
     piece = "FSP_UI_PACKAGE_PIECE"
 }
+-- Локализует список типов упаковки; неизвестные значения сохраняются исходным текстом,
+-- nil/пустая строка отображаются как тире.
 local function packageLabel(value)
+    -- Преобразует comma-separated типы упаковки в локализованные подписи; nil/пусто -> "-".
+    -- Возвращает строку для истории, не меняя исходную запись.
     if value == nil or value == "" then
         return "-"
     end
@@ -144,7 +174,8 @@ local function packageLabel(value)
     return table.concat(labels, ", ")
 end
 
---- Форматирует деньги для таблицы истории: "54 608,00 €" (без двойного символа валюты).
+-- Форматирует число с пробелами тысяч, запятой, двумя десятичными знаками и евро.
+-- Некорректное/отсутствующее число трактуется как 0; отрицательная сумма сохраняет знак.
 local function formatHistoryMoney(value)
     local v = tonumber(value) or 0
     local sign = v < 0 and "-" or ""
@@ -160,7 +191,8 @@ local function formatHistoryMoney(value)
     return string.format("%s%s,%02d €", sign, grouped, frac)
 end
 
---- Локализует причину, переданную как ключ FSP_*, либо возвращает текст как есть.
+-- Локализует строковый ключ FSP_*; обычное сообщение возвращает как есть, nil -> "".
+-- Результат — строка, игровое состояние не меняется.
 local function localizeReason(reason)
     if type(reason) == "string" and reason:sub(1, 4) == "FSP_" then
         return FarmShopPhone:getText(reason)
@@ -168,7 +200,8 @@ local function localizeReason(reason)
     return reason or ""
 end
 
---- Показывает уведомление об ошибке доставки.
+-- Показывает критическое уведомление для reason (ключ FSP_* или текст); nil заменяется
+-- FSP_DELIVERY_UNSAFE. При отсутствующем HUD ничего не делает.
 function FarmShopPhone:showDeliveryError(reason)
     if g_currentMission ~= nil and g_currentMission.hud ~= nil then
         local text = reason ~= nil and localizeReason(reason)
@@ -178,7 +211,7 @@ function FarmShopPhone:showDeliveryError(reason)
     end
 end
 
---- Показывает уведомление об успешном выборе/размещении доставки.
+-- Показывает информационное уведомление по key; без HUD пропускает вызов, результата нет.
 function FarmShopPhone:showDeliverySuccess(key)
     if g_currentMission ~= nil and g_currentMission.hud ~= nil then
         local text = localizeReason(key)
@@ -187,7 +220,8 @@ function FarmShopPhone:showDeliverySuccess(key)
     end
 end
 
---- Показывает итоговое уведомление заказа (ТЗ s2, экран 5).
+-- Показывает итог для kind=delivery или pickup и orderStoreName; warningKey добавляет
+-- локализованное предупреждение. Без миссии/HUD прекращает работу.
 function FarmShopPhone:notifyOrderResult(kind, warningKey)
     if g_currentMission == nil or g_currentMission.hud == nil then
         return
@@ -210,7 +244,8 @@ end
 
 
 
---- Иконка типа поставщика для строки списка.
+-- Возвращает ключ иконки по kind: package для паллетной точки, tractor для техники,
+-- store для остальных типов; вызывается при рисовании строк магазинов.
 local function storeIconName(kind)
     if kind == "palletBuying" then
         return "package_grey"
@@ -220,7 +255,12 @@ local function storeIconName(kind)
     return "store_grey"
 end
 
+-- Главный renderer телефона и панели истории; читает layout/model и отправляет команды
+-- отрисовки, не меняя заказные данные.
 function FarmShopPhone:drawPhone()
+    -- Главный renderer кадра. Читает phoneOpen/UI state/layout, рисует рамки, магазины,
+    -- fulfillment, кнопку вызова и при необходимости историю с месяцами/строками/суммами.
+    -- Нет результата и не меняет бизнес-состояния; только отправляет команды рендереру.
     if not self.phoneOpen then
         return
     end
@@ -252,6 +292,8 @@ function FarmShopPhone:drawPhone()
 
     -- Фон экрана и три панели (шапка / контент / подвал) для левого окна.
     local function drawShell(p, withPhoneIcon)
+        -- Рисует контейнер p фоновыми цветами или DDS-панелями; опционально добавляет
+        -- иконку телефона. Используется для основного экрана и правой панели истории.
         if not textured then
             drawFilledRect(p.screenX, p.screenY, p.screenW, p.screenH, 0.025, 0.035, 0.05, 0.96)
             drawFilledRect(p.innerX, p.headerY, p.innerW, p.headerH, 0.13, 0.16, 0.17, 1)
@@ -357,7 +399,10 @@ function FarmShopPhone:drawPhone()
     local focusPickup = self.focusIndex == rowsShown + 1
     local focusDelivery = self.focusIndex == rowsShown + 2
 
+    -- Рисует pickup/delivery карточку с состояниями selection/hover/press/focus/disabled.
     local function drawCard(x, selected, hovered, pressed, focused, enabled)
+        -- Рисует одну карточку pickup/delivery с цветом и маркером текущего состояния.
+        -- Аргументы — координата x и пять bool-состояний; размеры берёт из внешнего layout.
         local r, g, b
         if not enabled then
             r, g, b = 0.10, 0.11, 0.12
@@ -650,6 +695,8 @@ function FarmShopPhone:drawPhone()
         -- Одна монолитная заливка: две перекрывающиеся полосы давали
         -- рваную нижнюю кромку из-за субпиксельного округления.
         local function drawButton(x, y, w, h, color)
+            -- Вспомогательная заливка прямоугольной кнопки одним RGBA-цветом; действия
+            -- нажатия находятся в Input, эта функция отвечает только за изображение.
             drawFilledRect(x, y, w, h, color[1], color[2], color[3], color[4])
         end
 

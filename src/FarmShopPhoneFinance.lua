@@ -1,8 +1,21 @@
--- FarmShopPhoneFinance.lua - расчёт и проведение платежей.
--- Модуль использует общий объект FarmShopPhone, не создаёт своё состояние.
--- Загружается после src/FarmShopPhone.lua (там определены константы и состояние).
+--[=[
+Файл: FarmShopPhoneFinance.lua
+Назначение: расчёт и безопасное списание платы за телефонный звонок и доставку.
+Подсистема: финансовые операции; FarmShopPhoneOrders инициирует списание и передаёт
+суммы в историю; FarmShopPhone.lua задаёт ставки, пороги и состояние подтверждения.
+Функции: чтение баланса фермы, расчёт округлённой комиссии, проверка affordability,
+списание через g_currentMission:addMoney и отложенное подтверждение через update() ядра.
+Игровые API: g_farmManager:getFarmById, farm:getBalance, mission:getFarmId/addMoney,
+MoneyType.OTHER, HUD notifications, g_i18n:formatMoney.
+Вход: сумма товара, farmId, callbacks и финансовый контекст. Выход: кортежи bool/reason/fee;
+при успешном действии меняются деньги игры и поля callFeeCharged, evidenceSpent,
+chargeVerifyPending, deliveryFarmId, purchaseConfirmed/pendingDelivery.
+Загружается после FarmShopPhone.lua; методы вызываются из order finalization и UI.
+]=]
 
---- Возвращает текущий баланс фермы игрока (или nil, если недоступен).
+-- Назначение: безопасно прочитать баланс фермы текущего игрока.
+-- Параметр self — FarmShopPhone. Результат number или nil, если миссия, ферма,
+-- метод API либо вызов недоступны/завершились ошибкой. Игровые данные не изменяются.
 function FarmShopPhone:getCurrentFarmBalance()
     local mission = g_currentMission
     if mission == nil or mission.getFarmId == nil then
@@ -23,7 +36,10 @@ function FarmShopPhone:getCurrentFarmBalance()
     return tonumber(balance)
 end
 
---- Рассчитывает комиссию за доставку от суммы покупок.
+-- Назначение: вычислить тариф доставки из суммы покупок.
+-- Параметры: self и total — сумма покупок; результат — целое число в валюте игры,
+-- округлённое через floor(x+0.5) и ограниченное deliveryMinCharge..deliveryMaxCharge.
+-- Деньги не списываются; при nil total используется 0.
 function FarmShopPhone:computeDeliveryFee(total)
     local fee = math.floor((total or 0) * FarmShopPhone.deliveryRate + 0.5)
     local minFee = FarmShopPhone.deliveryMinCharge or 100
@@ -33,10 +49,12 @@ function FarmShopPhone:computeDeliveryFee(total)
     return fee
 end
 
---- Списание с проверкой фактического результата по балансу фермы.
--- Отсутствие Lua-ошибки не доказывает списание. Если баланс не изменился сразу,
--- проверка откладывается на ~1 с (деньги могут обновляться асинхронно);
--- onUnconfirmed() вызывается только если списание так и не подтвердилось.
+-- Назначение: выполнить переданную операцию списания и проверить реальное изменение баланса.
+-- Аргументы: farmId — ID фермы; amount — ожидаемая сумма; chargeFn — функция списания;
+-- onUnconfirmed — необязательный callback неуспеха; kind — метка "call"/"delivery".
+-- Результат: false,error при Lua-ошибке; true,nil при подтверждённом списании или
+-- недоступном балансе; true,"deferred" если изменение надо проверить позже. При
+-- неподтверждённой операции создаёт FarmShopPhone.chargeVerifyPending на 3000 мс.
 function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconfirmed, kind)
     local farm = g_farmManager ~= nil and g_farmManager:getFarmById(farmId) or nil
     local balanceBefore = (farm ~= nil and farm.getBalance ~= nil) and farm:getBalance() or nil
@@ -75,7 +93,9 @@ function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconf
     return true, "deferred"
 end
 
---- Проверяет, может ли текущая ферма оплатить звонок.
+-- Назначение: проверить доступность текущей фермы и достаточность средств на CALL_FEE.
+-- Параметр self; возвращает true,nil,nil либо false,reason[,balance], где reason:
+-- no_mission, balance_unavailable, insufficient_funds. Баланс только читается.
 function FarmShopPhone:canAffordCallFee()
     local farmId = nil
     if g_currentMission ~= nil and g_currentMission.getFarmId ~= nil then
@@ -101,7 +121,10 @@ function FarmShopPhone:canAffordCallFee()
     return true, nil, nil
 end
 
+-- Показывает critical HUD notification о неподтверждённой комиссии; без HUD — no-op.
 local function notifyDeliveryFeeFailure()
+    -- Назначение: показать уведомление о том, что списание доставки не подтвердилось.
+    -- Параметров и результата нет; при наличии HUD использует l10n-ключ и notification sound.
     if g_currentMission ~= nil and g_currentMission.hud ~= nil then
         g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
             FarmShopPhone:getText("FSP_DELIVERY_FEE_FAILED"), nil,
@@ -109,9 +132,11 @@ local function notifyDeliveryFeeFailure()
     end
 end
 
---- Списывает накопленную плату за доставку (2.5% от суммы покупок).
--- Возвращает: charged(boolean), reason("charged" | "nothing_to_charge" | "not_confirmed" | "charge_error").
--- Ошибка видна игроку и в журнале, но скрытых долгов и повторных списаний нет.
+-- Назначение: списать единую доставочную комиссию после подтверждённого создания товаров.
+-- Параметр self; сумма берётся из evidenceSpent, ставка/минимум/максимум — из настроек.
+-- Возвращает charged,reason[,fee]: not_confirmed, nothing_to_charge, charge_error,
+-- deferred или charged. Фактическое списание идёт через withChargeVerification;
+-- повторного списания при отложенной проверке эта функция не запускает.
 function FarmShopPhone:chargeDeliveryFee()
     if not FarmShopPhone.purchaseConfirmed then
         FarmShopPhone:logValidation("delivery fee not charged: purchase not confirmed by object creation")
@@ -167,7 +192,10 @@ function FarmShopPhone:chargeDeliveryFee()
     return true, "charged", fee
 end
 
---- Плата за телефонный звонок (открытие магазина через телефон).
+-- Назначение: единожды списать CALL_FEE за открытие выбранного магазина из телефона.
+-- Параметр self; возвращает bool,reason[,fee], причины: already/no_mission,
+-- affordability reason, error, deferred или charged. Меняет callFeeCharged только после
+-- прямого/отложенного подтверждения и показывает уведомление при прямом списании.
 function FarmShopPhone:chargeCallFee()
     if self.callFeeCharged then
         return true, "already"
