@@ -61,7 +61,6 @@ function FarmShopPhone:resetOrderContext()
     self.pendingLoadCount = 0
     self.expectedLoads = {}
     self.deliveredLoads = {}
-    self.mipQuantitiesBySource = {}
     self.refundIssued = false
     self.partialOrdered = nil
     self.partialDelivered = nil

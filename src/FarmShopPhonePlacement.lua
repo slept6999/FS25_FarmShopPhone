@@ -22,12 +22,13 @@ local savedPalletSpawnAreas = {}
 local activeKind = nil
 local expandedRowWidths = {}
 local expandedQueueCounts = {}
+local spawnRequestCounts = {}
 local rowResizeDiagnostics = {}
 
 -- Увеличивает две (или иное исходное число) существующие строки под всю очередь.
 -- Аргумент spawner — экземпляр PalletSpawner. Меняет только временные delivery-place
 -- width/start координаты; при опустевшей очереди возвращает геометрию этих копий.
-local function resizeRowsForQueue(spawner)
+local function resizeRowsForQueue(spawner, requestedFillType)
     local queue = spawner.spawnQueue
     if type(queue) ~= "table" or #queue == 0 then
         if spawner.currentObjectToSpawn == nil then
@@ -46,9 +47,10 @@ local function resizeRowsForQueue(spawner)
     end
 
     local pending = spawner.currentObjectToSpawn or queue[1]
+    local fillType = pending ~= nil and pending.fillType or requestedFillType
     local palletSize = pending ~= nil and pending.pallet ~= nil and pending.pallet.size or nil
-    if palletSize == nil and pending ~= nil and spawner.fillTypeIdToPallet ~= nil then
-        local palletInfo = spawner.fillTypeIdToPallet[pending.fillType]
+    if palletSize == nil and fillType ~= nil and spawner.fillTypeIdToPallet ~= nil then
+        local palletInfo = spawner.fillTypeIdToPallet[fillType]
         palletSize = palletInfo ~= nil and palletInfo.size or nil
     end
     local palletWidth = palletSize ~= nil
@@ -65,7 +67,8 @@ local function resizeRowsForQueue(spawner)
     rowResizeDiagnostics[spawner] = "active"
 
     local rowCount = math.max(1, #(spawner.spawnPlaces or {}))
-    expandedQueueCounts[spawner] = math.max(expandedQueueCounts[spawner] or 0, #queue)
+    expandedQueueCounts[spawner] = math.max(expandedQueueCounts[spawner] or 0,
+        #queue, spawnRequestCounts[spawner] or 0)
     local slotsPerRow = math.ceil(expandedQueueCounts[spawner] / rowCount)
     local desiredWidth = slotsPerRow * (palletWidth + 0.12)
     local saved = expandedRowWidths[spawner]
@@ -88,17 +91,15 @@ local function resizeRowsForQueue(spawner)
                 local original = saved[place]
                 place.width = math.max(original.width, desiredWidth)
                 local extension = place.width - original.width
-                local dirX = tonumber(place.dirX) or 1
-                local dirZ = tonumber(place.dirZ) or 0
                 local startX = tonumber(original.startX)
                 local startY = tonumber(original.startY)
                 local startZ = tonumber(original.startZ)
                 if startX ~= nil then
-                    place.startX = startX - dirX * extension * 0.5
+                    place.startX = startX
                 end
                 place.startY = startY
                 if startZ ~= nil then
-                    place.startZ = startZ - dirZ * extension * 0.5
+                    place.startZ = startZ
                 end
                 if extension > 0 and not original.loggedExpansion then
                     original.loggedExpansion = true
@@ -122,21 +123,33 @@ local function installQueueResizeHook(spawner)
     if spawner == nil then
         return
     end
-    if spawner.fspQueueResizeOriginal ~= nil then
-        return
+    if spawner.fspQueueResizeOriginal == nil then
+        if type(spawner.update) == "function" then
+            local originalUpdate = spawner.update
+            spawner.fspQueueResizeOriginal = originalUpdate
+            spawner.update = function(instance, dt, ...)
+                resizeRowsForQueue(instance)
+                return originalUpdate(instance, dt, ...)
+            end
+        else
+            print("[FarmShopPhone][Placement] PalletSpawner.update unavailable")
+        end
     end
-    if type(spawner.update) ~= "function" then
-        print("[FarmShopPhone][Placement] Cannot extend pallet rows: PalletSpawner.update unavailable")
-        return
+    if spawner.fspSpawnPalletOriginal == nil then
+        if type(spawner.spawnPallet) == "function" then
+            local originalSpawnPallet = spawner.spawnPallet
+            spawner.fspSpawnPalletOriginal = originalSpawnPallet
+            spawner.spawnPallet = function(instance, farmId, fillType, ...)
+                spawnRequestCounts[instance] = (spawnRequestCounts[instance] or 0) + 1
+                local results = { originalSpawnPallet(instance, farmId, fillType, ...) }
+                resizeRowsForQueue(instance, fillType)
+                return unpack(results)
+            end
+        else
+            print("[FarmShopPhone][Placement] PalletSpawner.spawnPallet unavailable")
+        end
     end
-
-    local originalUpdate = spawner.update
-    spawner.fspQueueResizeOriginal = originalUpdate
-    spawner.update = function(instance, dt, ...)
-        resizeRowsForQueue(instance)
-        return originalUpdate(instance, dt, ...)
-    end
-    print("[FarmShopPhone][Placement] PalletSpawner queue resize hook installed")
+    print("[FarmShopPhone][Placement] PalletSpawner queue/request hooks installed")
 end
 
 -- Форматирует отладочный текст с x/y/z игрока и расстоянием до target; возвращает "" при пропусках.
@@ -244,6 +257,10 @@ function FarmShopPhonePlacement.restore()
             spawner.update = spawner.fspQueueResizeOriginal
             spawner.fspQueueResizeOriginal = nil
         end
+        if spawner.fspSpawnPalletOriginal ~= nil then
+            spawner.spawnPallet = spawner.fspSpawnPalletOriginal
+            spawner.fspSpawnPalletOriginal = nil
+        end
         spawner.spawnPlaces = saved.spawnPlaces
         spawner.fillTypeToSpawnPlaces = saved.fillTypeToSpawnPlaces
         count = count + 1
@@ -251,6 +268,7 @@ function FarmShopPhonePlacement.restore()
     savedPalletSpawnAreas = {}
     expandedRowWidths = {}
     expandedQueueCounts = {}
+    spawnRequestCounts = {}
     rowResizeDiagnostics = {}
     activeKind = nil
     if FarmShopPhone ~= nil then

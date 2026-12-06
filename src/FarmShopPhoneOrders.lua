@@ -352,6 +352,15 @@ local function getLoadQuantity(loadData)
     return math.floor(amount)
 end
 
+-- Normalizes the selected StoreItem identity; quantity aggregation does not depend
+-- on pallet, bag, crate, or other packaging names.
+local function getStoreItemKey(name)
+    if name == nil then return nil end
+    local key = string.lower(tostring(name))
+    key = key:gsub("^%s+", ""):gsub("%s+$", "")
+    return key ~= "" and key or nil
+end
+
 --- Вызывается при фактическом создании объектов в рамках активного заказа.
 -- Не завершает заказ сразу: в одном открытом каталоге игрок может купить
 -- несколько позиций, поэтому доказательства накапливаются до закрытия каталога.
@@ -370,84 +379,83 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         and loadData.storeItem.xmlFilename or nil
     local storeName = loadData ~= nil and loadData.storeItem ~= nil
         and (loadData.storeItem.name or loadData.storeItem.title) or nil
+    local storeItemKey = getStoreItemKey(storeName)
     local params = loadData ~= nil and loadData.customParameters or nil
     local palletSpawnerLoad = params ~= nil and params.spawnEmpty == true
     print(string.format("[FarmShopPhone][Purchase] Load data: file=%s qty=%s spawnEmpty=%s",
         tostring(sourceFile), tostring(quantity), tostring(params ~= nil and params.spawnEmpty)))
 
     local lowerFile = string.lower(tostring(sourceFile or ""))
-    local isMipLoad = lowerFile:find("_mip%.xml", 1, false) ~= nil
-        or lowerFile:find("_mpi%.xml", 1, false) ~= nil
-        or lowerFile:find("multipurchasepallet_", 1, true) ~= nil
-    if isMipLoad then
-        -- Служебный объект MultipleItemPurchase: сам товар уже создан отдельными
-        -- загрузками. Берём только количество и не добавляем вторую позицию.
-        local base = lowerFile:gsub("_mip%.xml$", ".xml")
-        base = base:gsub("_mpi%.xml$", ".xml")
-        if lowerFile:find("multipurchasepallet_", 1, true) ~= nil then
-            base = lowerFile:gsub("multipurchasepallet_", "")
-        end
+    if quantity ~= nil and storeItemKey ~= nil then
+        -- multipleItemPurchaseAmount is the quantity selected in the shop UI.
+        -- Use the StoreItem identity and this transaction's snapshot as the source of truth.
         self.purchaseSnapshots = self.purchaseSnapshots or {}
-        local snap = self.purchaseSnapshots[#self.purchaseSnapshots]
-        local mipQuantity = nil
-        if quantity ~= nil then
-            self.mipQuantitiesBySource = self.mipQuantitiesBySource or {}
-            -- Движок может прислать несколько MIP proxy одной покупки; сохраняем
-            -- максимальное заявленное количество, а не суммируем повторы.
-            mipQuantity = math.max(self.mipQuantitiesBySource[base] or 0, quantity)
-            self.mipQuantitiesBySource[base] = mipQuantity
-        end
-        if snap ~= nil and quantity ~= nil then
-            local baseItem = nil
-            local duplicates = {}
-            for _, item in ipairs(snap.items or {}) do
-                if string.lower(tostring(item.sourceFile or "")) == base then
-                    if baseItem == nil then
-                        baseItem = item
-                    else
-                        duplicates[#duplicates + 1] = item
-                    end
-                end
-            end
-            for _, duplicate in ipairs(duplicates) do
-                for i = #snap.items, 1, -1 do
-                    if snap.items[i] == duplicate then
-                        table.remove(snap.items, i)
-                        break
-                    end
-                end
-                for i = #(self.evidenceItems or {}), 1, -1 do
-                    if self.evidenceItems[i] == duplicate then
-                        table.remove(self.evidenceItems, i)
-                        break
-                    end
-                end
-            end
-            if baseItem == nil then
-                baseItem = {
-                    name = storeName or sourceFile,
-                    package = detectPackageFromText(base),
-                    count = mipQuantity,
-                    sourceFile = base,
-                    quantityFromConfig = true
-                }
-                table.insert(snap.items, baseItem)
-                self.evidenceItems = self.evidenceItems or {}
-                table.insert(self.evidenceItems, baseItem)
-            else
-                baseItem.count = mipQuantity
-                baseItem.quantityFromConfig = true
+        local snap = nil
+        for i = #self.purchaseSnapshots, 1, -1 do
+            if not self.purchaseSnapshots[i].closed then
+                snap = self.purchaseSnapshots[i]
+                break
             end
         end
+        if snap == nil then
+            snap = self:attachPurchaseObjects({}, 0)
+        end
+        snap.storeQuantities = snap.storeQuantities or {}
+        local shopQuantity = math.max(snap.storeQuantities[storeItemKey] or 0, quantity)
+        snap.storeQuantities[storeItemKey] = shopQuantity
+
+        local baseItem = nil
+        local duplicates = {}
+        local previousCount = 0
+        for _, item in ipairs(snap.items or {}) do
+            local key = item.storeItemKey or getStoreItemKey(item.name)
+            if key == storeItemKey then
+                if baseItem == nil then baseItem = item
+                else duplicates[#duplicates + 1] = item end
+                previousCount = previousCount + (tonumber(item.count) or 1)
+            end
+        end
+        for _, duplicate in ipairs(duplicates) do
+            for i = #snap.items, 1, -1 do
+                if snap.items[i] == duplicate then
+                    table.remove(snap.items, i)
+                    break
+                end
+            end
+            for i = #(self.evidenceItems or {}), 1, -1 do
+                if self.evidenceItems[i] == duplicate then
+                    table.remove(self.evidenceItems, i)
+                    break
+                end
+            end
+        end
+        if baseItem == nil then
+            baseItem = {
+                name = storeName,
+                package = detectPackageFromText(sourceFile),
+                count = shopQuantity,
+                sourceFile = sourceFile,
+                storeItemKey = storeItemKey,
+                quantityFromConfig = true
+            }
+            table.insert(snap.items, baseItem)
+            self.evidenceItems = self.evidenceItems or {}
+            table.insert(self.evidenceItems, baseItem)
+        else
+            baseItem.count = shopQuantity
+            baseItem.storeItemKey = storeItemKey
+            baseItem.quantityFromConfig = true
+        end
+        snap.objectsCount = math.max(0, (tonumber(snap.objectsCount) or 0)
+            - previousCount + shopQuantity)
+        print(string.format(
+            "[FarmShopPhone][Purchase] Store quantity applied: item=%s count=%d",
+            tostring(storeName), shopQuantity))
         return
     end
-
     local count = 0
     local batchItems = {}
     local itemAdded = false
-    local quantityKey = lowerFile
-    local mipQuantity = self.mipQuantitiesBySource ~= nil
-        and self.mipQuantitiesBySource[quantityKey] or nil
     for _, object in ipairs(objects) do
         if object ~= nil then
             count = count + 1
@@ -496,28 +504,26 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                 if openSnap ~= nil and not openSnap.closed then
                                     existingList = openSnap.items or {}
                                 end
-                                -- Для упаковок, у которых игра присылает MIP descriptor,
-                                -- объединяем все callbacks базового XML в одну историю с точным
-                                -- количеством из MIP. Работает также для мешков/ящиков с другой
-                                -- схемой имени упаковки на пользовательских картах.
-                                if quantity == nil and mipQuantity ~= nil and not palletSpawnerLoad then
+                                local shopQuantity = openSnap ~= nil
+                                    and openSnap.storeQuantities ~= nil and storeItemKey ~= nil
+                                    and openSnap.storeQuantities[storeItemKey] or nil
+                                if shopQuantity ~= nil and not palletSpawnerLoad then
                                     local existing = nil
                                     for _, candidate in ipairs(existingList) do
-                                        if candidate.name == itemName
-                                                and candidate.package == package
-                                                and string.lower(tostring(candidate.sourceFile or "")) == lowerFile then
+                                        if (candidate.storeItemKey or getStoreItemKey(candidate.name)) == storeItemKey then
                                             existing = candidate
                                             break
                                         end
                                     end
                                     if existing ~= nil then
-                                        existing.count = mipQuantity
+                                        existing.count = shopQuantity
                                         existing.quantityFromConfig = true
                                         duplicate = true
                                     else
                                         local item = {
                                             name = itemName, package = package,
-                                            count = mipQuantity, sourceFile = sourceFile,
+                                            count = shopQuantity, sourceFile = sourceFile,
+                                            storeItemKey = storeItemKey,
                                             quantityFromConfig = true
                                         }
                                         self.evidenceItems = self.evidenceItems or {}
@@ -527,7 +533,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                         duplicate = true
                                     end
                                 end
-                                if package == "piece" then
+                                if not duplicate and package == "piece" then
                                     -- Техника: base+load = 1 техника, дедуплицируем по sourceFile
                                     for _, existing in ipairs(existingList) do
                                         if existing.name == itemName
@@ -536,7 +542,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                             break
                                         end
                                     end
-                                elseif package == "pallet" then
+                                elseif not duplicate and package == "pallet" then
                                     for _, existing in ipairs(existingList) do
                                         if duplicate then break end
                                         if existing.name == itemName
@@ -563,17 +569,14 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                             break
                                         end
                                     end
-                                    if quantity == nil and mipQuantity ~= nil
-                                            and not palletSpawnerLoad then
-                                        duplicate = true
-                                    end
                                 end
                                 -- Мешки (bag) и прочие: не дедуплицируем, каждый объект = отдельная единица
                                 if not duplicate then
                                     local item = {
                                         name = itemName, package = package,
                                         count = quantity or 1,
-                                        sourceFile = sourceFile
+                                        sourceFile = sourceFile,
+                                        storeItemKey = storeItemKey
                                     }
                                     if package == "pallet" and quantity ~= nil then
                                         item.quantityFromConfig = true
