@@ -14,7 +14,7 @@ translations/lang_<код>.xml поставляет ключи getText(), анг
     <author>slept6999&amp;AI</author>
     <iconFilename>icon_FarmShopPhone.dds</iconFilename>
 
-    <version>1.0.1</version>
+    <version>1.0.2</version>
 
     <title>
         <en>Farm Shop Phone</en>
