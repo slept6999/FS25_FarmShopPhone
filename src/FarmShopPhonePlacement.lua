@@ -17,31 +17,54 @@ local function getPlayerOffsetText(target)
         target[13], target[14], target[15], math.sqrt(dx * dx + dz * dz))
 end
 
-local function makeDeliverySpawnPlace(sourcePlace, target)
-    if type(sourcePlace) ~= "table" then
-        return nil
-    end
+local function copyPlace(sourcePlace)
     local place = {}
     for field, value in pairs(sourcePlace) do
         place[field] = value
     end
-    place.startX, place.startY, place.startZ = target[1], target[2], target[3]
-    place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
-    place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
-    place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
-    place.teleportX, place.teleportY, place.teleportZ = target[13], target[14], target[15]
     return place
 end
 
-local function makeFillTypeSpawnLists(sourceLists, deliveryPlace)
+local function relocateSpawnPlace(sourcePlace, sourceOrigin, target)
+    if type(sourcePlace) ~= "table" then
+        return nil
+    end
+    local place = copyPlace(sourcePlace)
+    local dx = (tonumber(sourcePlace.startX) or sourceOrigin.startX) - sourceOrigin.startX
+    local dz = (tonumber(sourcePlace.startZ) or sourceOrigin.startZ) - sourceOrigin.startZ
+    local sourceDirX = tonumber(sourceOrigin.dirX) or 0
+    local sourceDirZ = tonumber(sourceOrigin.dirZ) or 1
+    local sourcePerpX = tonumber(sourceOrigin.dirPerpX) or sourceDirZ
+    local sourcePerpZ = tonumber(sourceOrigin.dirPerpZ) or -sourceDirX
+    local rightOffset = dx * sourceDirX + dz * sourceDirZ
+    local forwardOffset = dx * sourcePerpX + dz * sourcePerpZ
+
+    place.startX = target[1] + rightOffset * target[7] + forwardOffset * target[10]
+    local sourceY = tonumber(sourceOrigin.startY) or target[2]
+    place.startY = target[2] + (tonumber(sourcePlace.startY) or sourceY) - sourceY
+    place.startZ = target[3] + rightOffset * target[9] + forwardOffset * target[12]
+    place.rotX, place.rotY, place.rotZ = target[4], target[5], target[6]
+    place.dirX, place.dirY, place.dirZ = target[7], target[8], target[9]
+    place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
+    return place
+end
+
+local function relocateSpawnPlaces(sourcePlaces, sourceOrigin, target)
+    local places = {}
+    for _, sourcePlace in ipairs(type(sourcePlaces) == "table" and sourcePlaces or {}) do
+        local place = relocateSpawnPlace(sourcePlace, sourceOrigin, target)
+        if place ~= nil then
+            table.insert(places, place)
+        end
+    end
+    return places
+end
+
+local function relocateFillTypeSpawnLists(sourceLists, sourceOrigin, target)
     local lists = {}
     local count = 0
-    for fillType in pairs(type(sourceLists) == "table" and sourceLists or {}) do
-        local place = {}
-        for field, value in pairs(deliveryPlace) do
-            place[field] = value
-        end
-        lists[fillType] = { place }
+    for fillType, sourcePlaces in pairs(type(sourceLists) == "table" and sourceLists or {}) do
+        lists[fillType] = relocateSpawnPlaces(sourcePlaces, sourceOrigin, target)
         count = count + 1
     end
     return lists, count
@@ -107,16 +130,17 @@ function FarmShopPhonePlacement.apply(store, target)
         if spawner == nil then
             return false, "у паллетной станции нет PalletSpawner"
         end
-        local mission = g_currentMission
-        local storePlace = mission ~= nil and mission.storeSpawnPlaces ~= nil
-            and mission.storeSpawnPlaces[1] or nil
-        if storePlace == nil then
-            return false, "нет основной точки спавна магазина"
+        local nativePlaces = spawner.spawnPlaces
+        local sourceOrigin = type(nativePlaces) == "table" and nativePlaces[1] or nil
+        if sourceOrigin == nil then
+            return false, "у паллетной станции нет штатных зон спавна"
         end
-        local deliveryPlace = makeDeliverySpawnPlace(storePlace, target)
-        local deliveryPlaces = { deliveryPlace }
+        local deliveryPlaces = relocateSpawnPlaces(nativePlaces, sourceOrigin, target)
+        if #deliveryPlaces == 0 then
+            return false, "не удалось перенести штатные зоны спавна"
+        end
         local deliveryFillTypeLists, fillTypeCount =
-            makeFillTypeSpawnLists(spawner.fillTypeToSpawnPlaces, deliveryPlace)
+            relocateFillTypeSpawnLists(spawner.fillTypeToSpawnPlaces, sourceOrigin, target)
 
         savedPalletSpawnAreas[spawner] = {
             spawnPlaces = spawner.spawnPlaces,
