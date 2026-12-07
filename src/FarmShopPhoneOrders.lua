@@ -458,7 +458,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         if baseItem == nil then
             baseItem = {
                 name = storeName,
-                package = self.orderStore ~= nil and self.orderStore.kind ~= "vehicleBuying"
+                package = self.orderStore ~= nil and self.orderStore.kind == "palletBuying"
                     and "piece" or detectPackageFromText(sourceFile),
                 count = shopQuantity,
                 sourceFile = sourceFile,
@@ -519,10 +519,11 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                 if package == "piece" then
                                     package = detectPackageType(object)
                                 end
-                                -- История: покупки не из магазина техники учитываются в штуках;
+                                -- История: покупки на паллетных станциях учитываются в штуках;
+                                -- стандартный магазин (trigger/vehicleBuying) не затрагивается;
                                 -- внутренняя классификация для дедупликации/подсчёта не меняется.
                                 local historyPackage = package
-                                if self.orderStore ~= nil and self.orderStore.kind ~= "vehicleBuying" then
+                                if self.orderStore ~= nil and self.orderStore.kind == "palletBuying" then
                                     historyPackage = "piece"
                                 end
                                 -- Движок может загружать один файл несколько раз (паллеты, техника).
