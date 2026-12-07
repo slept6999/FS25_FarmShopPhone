@@ -458,7 +458,8 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         if baseItem == nil then
             baseItem = {
                 name = storeName,
-                package = detectPackageFromText(sourceFile),
+                package = self.orderStore ~= nil and self.orderStore.kind ~= "vehicleBuying"
+                    and "piece" or detectPackageFromText(sourceFile),
                 count = shopQuantity,
                 sourceFile = sourceFile,
                 storeItemKey = storeItemKey,
@@ -518,6 +519,12 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                 if package == "piece" then
                                     package = detectPackageType(object)
                                 end
+                                -- История: покупки не из магазина техники учитываются в штуках;
+                                -- внутренняя классификация для дедупликации/подсчёта не меняется.
+                                local historyPackage = package
+                                if self.orderStore ~= nil and self.orderStore.kind ~= "vehicleBuying" then
+                                    historyPackage = "piece"
+                                end
                                 -- Движок может загружать один файл несколько раз (паллеты, техника).
                                 -- Мешки без MIP — реальные отдельные единицы, их не схлопываем.
                                 -- В обычном магазине base+load идут парой для одной паллеты;
@@ -547,7 +554,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                         duplicate = true
                                     else
                                         local item = {
-                                            name = itemName, package = package,
+                                            name = itemName, package = historyPackage,
                                             count = shopQuantity, sourceFile = sourceFile,
                                             storeItemKey = storeItemKey,
                                             quantityFromConfig = true
@@ -599,7 +606,7 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
                                 -- Мешки (bag) и прочие: не дедуплицируем, каждый объект = отдельная единица
                                 if not duplicate then
                                     local item = {
-                                        name = itemName, package = package,
+                                        name = itemName, package = historyPackage,
                                         count = quantity or 1,
                                         sourceFile = sourceFile,
                                         storeItemKey = storeItemKey
