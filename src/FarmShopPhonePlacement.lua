@@ -24,6 +24,17 @@ local expandedRowWidths = {}
 local expandedQueueCounts = {}
 local spawnRequestCounts = {}
 local rowResizeDiagnostics = {}
+local savedPackagingNorms = {}
+
+-- Нормы упаковки по fillType для паллетных станций: файл объекта и его размер.
+-- Применяются к спавнеру точки продажи на время доставки (см. applyPackagingNorms).
+local PACKAGING_NORMS = {
+    FISHFEED = { filename = "objects/pallets/fishFood/fishFood.xml", size = { width = 0.4, length = 0.4, height = 0.53 } },
+    PIGLETFOOD = { filename = "objects/pallets/pigletFoodSack/pigletFoodSack.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
+    MILKPOWDER = { filename = "objects/pallets/milkPowderSack/milkPowderSack.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
+    DOGFOOD = { filename = "objects/pallets/dogFood/dogFood.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
+    CATFOOD = { filename = "objects/pallets/catFoodPallet/catFoodPallet.xml", size = { width = 0.6, length = 0.41, height = 0.15 } },
+}
 
 -- Увеличивает две (или иное исходное число) существующие строки под всю очередь.
 -- Аргумент spawner — экземпляр PalletSpawner. Меняет только временные delivery-place
@@ -152,6 +163,39 @@ local function installQueueResizeHook(spawner)
     print("[FarmShopPhone][Placement] PalletSpawner queue/request hooks installed")
 end
 
+-- Применяет нормы упаковки к спавнеру точки продажи на время доставки:
+-- для fillType из PACKAGING_NORMS подменяет запись fillTypeIdToPallet на копию
+-- с нужным файлом объекта и размером. Исходные записи сохраняются для restore().
+local function applyPackagingNorms(spawner)
+    if spawner == nil or type(spawner.fillTypeIdToPallet) ~= "table"
+            or g_fillTypeManager == nil or g_fillTypeManager.getFillTypeByName == nil then
+        return 0
+    end
+    local applied = 0
+    for fillTypeName, norm in pairs(PACKAGING_NORMS) do
+        local fillTypeId = g_fillTypeManager:getFillTypeByName(fillTypeName)
+        local original = fillTypeId ~= nil and spawner.fillTypeIdToPallet[fillTypeId] or nil
+        if type(original) == "table" and original.filename ~= norm.filename then
+            local entry = {}
+            for field, value in pairs(original) do
+                entry[field] = value
+            end
+            entry.filename = norm.filename
+            entry.size = { width = norm.size.width, length = norm.size.length, height = norm.size.height }
+            savedPackagingNorms[spawner] = savedPackagingNorms[spawner] or {}
+            if savedPackagingNorms[spawner][fillTypeId] == nil then
+                savedPackagingNorms[spawner][fillTypeId] = original
+            end
+            spawner.fillTypeIdToPallet[fillTypeId] = entry
+            applied = applied + 1
+            print(string.format(
+                "[FarmShopPhone][Placement] Packaging norm: %s -> %s (was %s)",
+                fillTypeName, norm.filename, tostring(original.filename)))
+        end
+    end
+    return applied
+end
+
 -- Форматирует отладочный текст с x/y/z игрока и расстоянием до target; возвращает "" при пропусках.
 local function getPlayerOffsetText(target)
     -- Назначение: сформировать отладочный суффикс с расстоянием от персонажа до зоны.
@@ -261,6 +305,13 @@ function FarmShopPhonePlacement.restore()
             spawner.spawnPallet = spawner.fspSpawnPalletOriginal
             spawner.fspSpawnPalletOriginal = nil
         end
+        -- Восстанавливаем исходные привязки упаковки точки продажи.
+        local savedNorms = savedPackagingNorms[spawner]
+        if savedNorms ~= nil and type(spawner.fillTypeIdToPallet) == "table" then
+            for fillTypeId, original in pairs(savedNorms) do
+                spawner.fillTypeIdToPallet[fillTypeId] = original
+            end
+        end
         spawner.spawnPlaces = saved.spawnPlaces
         spawner.fillTypeToSpawnPlaces = saved.fillTypeToSpawnPlaces
         count = count + 1
@@ -269,6 +320,7 @@ function FarmShopPhonePlacement.restore()
     expandedRowWidths = {}
     expandedQueueCounts = {}
     spawnRequestCounts = {}
+    savedPackagingNorms = {}
     rowResizeDiagnostics = {}
     activeKind = nil
     if FarmShopPhone ~= nil then
@@ -355,6 +407,10 @@ function FarmShopPhonePlacement.apply(store, target)
             fillTypeToSpawnPlaces = spawner.fillTypeToSpawnPlaces
         }
         installQueueResizeHook(spawner)
+        local normsApplied = applyPackagingNorms(spawner)
+        if normsApplied > 0 then
+            print(string.format("[FarmShopPhone][Placement] Packaging norms applied: %d", normsApplied))
+        end
         spawner.spawnPlaces = deliveryPlaces
         if deliveryFillTypeLists ~= nil then
             spawner.fillTypeToSpawnPlaces = deliveryFillTypeLists
