@@ -48,6 +48,7 @@ Store Deliveries использовался только для изучения
         <sourceFile filename="src/FarmShopPhoneCore.lua"/>
         <sourceFile filename="src/FarmShopPhoneStores.lua"/>
         <sourceFile filename="src/FarmShopPhonePlacement.lua"/>
+        <sourceFile filename="src/FarmShopPhoneFixHB.lua"/>
         <sourceFile filename="src/FarmShopPhoneShop.lua"/>
         <sourceFile filename="src/FarmShopPhoneDelivery.lua"/>
         <sourceFile filename="src/FarmShopPhoneFinance.lua"/>
