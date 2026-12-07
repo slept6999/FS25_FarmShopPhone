@@ -27,13 +27,14 @@ local rowResizeDiagnostics = {}
 local savedPackagingNorms = {}
 
 -- Нормы упаковки по fillType для паллетных станций: файл объекта и его размер.
--- Применяются к спавнеру точки продажи на время доставки (см. applyPackagingNorms).
+-- Применяются только к объектам HofBergmann (folder в исходном пути объекта):
+-- на других картах чужие объекты не затрагиваются.
 local PACKAGING_NORMS = {
-    FISHFEED = { filename = "objects/pallets/fishFood/fishFood.xml", size = { width = 0.4, length = 0.4, height = 0.53 } },
-    PIGLETFOOD = { filename = "objects/pallets/pigletFoodSack/pigletFoodSack.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
-    MILKPOWDER = { filename = "objects/pallets/milkPowderSack/milkPowderSack.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
-    DOGFOOD = { filename = "objects/pallets/dogFood/dogFood.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
-    CATFOOD = { filename = "objects/pallets/catFoodPallet/catFoodPallet.xml", size = { width = 0.6, length = 0.41, height = 0.15 } },
+    FISHFEED = { folder = "fishFood/", filename = "objects/pallets/fishFood/fishFood.xml", size = { width = 0.4, length = 0.4, height = 0.53 } },
+    PIGLETFOOD = { folder = "pigletFoodSack/", filename = "objects/pallets/pigletFoodSack/pigletFoodSack.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
+    MILKPOWDER = { folder = "milkPowderSack/", filename = "objects/pallets/milkPowderSack/milkPowderSack.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
+    DOGFOOD = { folder = "dogFood/", filename = "objects/pallets/dogFood/dogFood.xml", size = { width = 0.782, length = 0.482, height = 0.134 } },
+    CATFOOD = { folder = "catFoodPallet/", filename = "objects/pallets/catFoodPallet/catFoodPallet.xml", size = { width = 0.6, length = 0.41, height = 0.15 } },
 }
 
 -- Увеличивает две (или иное исходное число) существующие строки под всю очередь.
@@ -175,7 +176,13 @@ local function applyPackagingNorms(spawner)
     for fillTypeName, norm in pairs(PACKAGING_NORMS) do
         local fillTypeId = g_fillTypeManager:getFillTypeByName(fillTypeName)
         local original = fillTypeId ~= nil and spawner.fillTypeIdToPallet[fillTypeId] or nil
-        if type(original) == "table" and original.filename ~= norm.filename then
+        local originalFilename = type(original) == "table" and original.filename or nil
+        -- Только объекты HofBergmann (папка продукта в исходном пути):
+        -- на других картах/станциях чужие объекты не трогаем.
+        if type(original) == "table"
+                and type(originalFilename) == "string"
+                and string.find(originalFilename, norm.folder, 1, true) ~= nil
+                and originalFilename ~= norm.filename then
             local entry = {}
             for field, value in pairs(original) do
                 entry[field] = value
