@@ -179,6 +179,27 @@ function FarmShopPhone:canSettleOrder()
     return true
 end
 
+-- Переоткрывает каталог той же точки после покупки: игра закрывает ShopMenu
+-- после каждой покупки паллет/trigger-товаров. Если покупки с момента открытия
+-- не было, штатно завершает заказ. Плата за звонок уже списана при открытии
+-- и повторно не взимается; доставка списывается только при финализации.
+function FarmShopPhone:reopenCatalogAfterPurchase()
+    if (self.pendingLoadCount or 0) > 0 or self.deliveryFailure ~= nil then
+        return false
+    end
+    self.shopWasVisible = false
+    if self.orderStore ~= nil then
+        local ok, opened = pcall(function() return self:openStoreInterface(self.orderStore) end)
+        if ok and opened then
+            self.lastCatalogEvidence = self.evidenceObjects or 0
+            print("[FarmShopPhone][Order] Catalog reopened after purchase.")
+            return true
+        end
+    end
+    self:finalizeOrderSuccess()
+    return false
+end
+
 -- После callback загрузки завершает накопленную ошибку либо запускает финализацию,
 -- когда все loads учтены, покупка подтверждена и каталог закрыт. Результата нет.
 function FarmShopPhone:onPendingLoadFinished()
@@ -189,12 +210,17 @@ function FarmShopPhone:onPendingLoadFinished()
         return
     end
 
-    -- Покупка подтверждена, загрузок больше нет: завершаем заказ,
-    -- но только после закрытия каталога (чтобы уведомления не шли поверх него).
+    -- Покупка подтверждена, загрузок больше нет: если с момента открытия были
+    -- покупки, переоткрываем каталог для продолжения того же заказа; иначе
+    -- завершаем заказ только после закрытия каталога (чтобы уведомления не шли поверх него).
     if FarmShopPhone.purchaseConfirmed and self.orderActive and not self.orderSettled
             and (self.pendingLoadCount or 0) <= 0 and self.deliveryFailure == nil
             and self:canSettleOrder() then
-        self:finalizeOrderSuccess()
+        if (self.evidenceObjects or 0) > (self.lastCatalogEvidence or 0) then
+            self:reopenCatalogAfterPurchase()
+        else
+            self:finalizeOrderSuccess()
+        end
     end
 end
 
@@ -972,7 +998,11 @@ function FarmShopPhone:update(dt)
             end
         elseif self.shopWasVisible then
             if FarmShopPhone.purchaseConfirmed then
-                self:finalizeOrderSuccess()
+                if (self.evidenceObjects or 0) > (self.lastCatalogEvidence or 0) then
+                    self:reopenCatalogAfterPurchase()
+                else
+                    self:finalizeOrderSuccess()
+                end
             elseif self.settleTimer <= 0 then
                 print("[FarmShopPhone][Order] Catalog closed; waiting for purchase confirmation...")
                 self.settleTimer = FarmShopPhone.SETTLE_TIMEOUT_MS

@@ -228,6 +228,7 @@ function FarmShopPhone:openShop()
     end
 
     self.catalogOpenedByUs = true
+    self.lastCatalogEvidence = self.evidenceObjects or 0
     self.orderActive = true
     if self.fulfillment == "delivery" and store.kind == "palletBuying" then
         self.restoreTimer = FarmShopPhone.PALLET_SPAWN_RESTORE_DELAY_MS
