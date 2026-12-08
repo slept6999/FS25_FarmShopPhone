@@ -493,10 +493,56 @@ function FarmShopPhone:loadSettings()
     end
     local keyName = getXMLString(xmlFile, "farmShopPhoneSettings.general.openPhoneKey#value")
     if keyName ~= nil and keyName ~= "" and Input ~= nil then
-        local keyCode = Input["KEY_" .. string.lower(keyName)]
-        if keyCode ~= nil then
-            self.openPhoneKeyCode = keyCode
-            self.openPhoneKeyName = keyName
+        -- Комбинация вида Alt+O: последняя часть — основная клавиша, предыдущие — модификаторы.
+        -- Имена полей Input для модификаторов зависят от сборки; пробуем кандидатов по очереди.
+        local modifierCandidates = {
+            alt = { "KEY_lalt", "KEY_ralt", "KEY_alt" },
+            lalt = { "KEY_lalt", "KEY_alt" },
+            ralt = { "KEY_ralt", "KEY_lalt", "KEY_alt" },
+            ctrl = { "KEY_lctrl", "KEY_rctrl", "KEY_ctrl" },
+            lctrl = { "KEY_lctrl", "KEY_ctrl" },
+            rctrl = { "KEY_rctrl", "KEY_lctrl", "KEY_ctrl" },
+            shift = { "KEY_lshift", "KEY_rshift", "KEY_shift" },
+            lshift = { "KEY_lshift", "KEY_shift" },
+            rshift = { "KEY_rshift", "KEY_lshift", "KEY_shift" },
+        }
+        local function resolveModifier(token)
+            local candidates = modifierCandidates[string.lower(token)]
+            if candidates == nil then
+                return nil
+            end
+            for _, fieldName in ipairs(candidates) do
+                if Input[fieldName] ~= nil then
+                    return Input[fieldName]
+                end
+            end
+            return nil
+        end
+        local tokens = {}
+        for token in string.gmatch(keyName, "[^+%s]+") do
+            table.insert(tokens, token)
+        end
+        if #tokens > 0 then
+            local mainCode = Input["KEY_" .. string.lower(tokens[#tokens])]
+            local modifiers = {}
+            local comboValid = mainCode ~= nil
+            for i = 1, #tokens - 1 do
+                local modifierCode = resolveModifier(tokens[i])
+                if modifierCode == nil then
+                    comboValid = false
+                else
+                    table.insert(modifiers, modifierCode)
+                end
+            end
+            if comboValid then
+                self.openPhoneKeyCode = mainCode
+                self.openPhoneModifierCodes = modifiers
+                self.openPhoneKeyName = keyName
+                self.cachedOKey = nil
+            else
+                print("[FarmShopPhone][Settings] WARNING: openPhoneKey '" .. keyName
+                    .. "' unresolved, using O")
+            end
         end
     end
 

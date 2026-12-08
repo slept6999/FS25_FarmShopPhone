@@ -10,7 +10,7 @@
         <deliveryMinCharge value="100"/>
         <!-- Максимальная плата за доставку -->
         <deliveryMaxCharge value="5000"/>
-        <!-- Клавиша открытия телефона: одна клавиша или F-клавиша, например O, F5, SPACE -->
+        <!-- Клавиша открытия телефона: одна клавиша или комбинация через +, например O, F5, Alt+O, Ctrl+Shift+O -->
         <openPhoneKey value="O"/>
     </general>
 </farmShopPhoneSettings>
