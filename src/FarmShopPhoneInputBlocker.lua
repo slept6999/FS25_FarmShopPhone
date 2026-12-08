@@ -123,7 +123,6 @@ function FarmShopPhoneInputBlocker:installTriggerProbe()
     self.triggerWrapper = result
     ShopTrigger.triggerCallback = result
     self.triggerWrapped = true
-    log("trigger probe installed on ShopTrigger:triggerCallback")
 end
 
 -- Назначение: установить перехват физического activatable.run, используемый как
@@ -143,7 +142,6 @@ function FarmShopPhoneInputBlocker:installActivatableProbe()
         -- Callback: временно дать physical permission, безопасно выполнить оригинал,
         -- сбросить permission даже при ошибке и вернуть все исходные значения результата.
         module.physicalAllow = true
-        log("physical ShopTrigger activatable run detected")
         local results = { pcall(superFunc, selfActivatable, ...) }
         module.physicalAllow = false
         if not results[1] then
@@ -167,7 +165,6 @@ function FarmShopPhoneInputBlocker:installActivatableProbe()
     self.activatableWrapper = result
     ShopTriggerActivatable.run = result
     self.activatableWrapped = true
-    log("activatable probe installed on ShopTriggerActivatable:run")
 end
 
 -- Назначение: определить, что переход остаётся внутри ShopMenu/ShopConfigScreen.
@@ -224,12 +221,9 @@ function FarmShopPhoneInputBlocker:installScreenGate()
 
             if not allowed then
                 local distance = nearestStoreDistance()
-                log("BLOCKED ShopMenu: nearestStore=%s",
-                    distance ~= nil and string.format("%.1fm", distance) or "n/a")
                 return false
             end
             module.shopSession = true
-            log("ALLOWED ShopMenu: %s", reason)
         elseif not isShopInternalScreen(...) then
             -- Выход во внешний экран завершает сессию магазина.
             module.shopSession = false
@@ -246,7 +240,6 @@ function FarmShopPhoneInputBlocker:installScreenGate()
     self.guiWrapper = wrapper
     g_gui.changeScreen = wrapper
     self.screenWrapped = true
-    log("screen gate installed on g_gui.changeScreen")
 end
 
 -- Инициализирует session flags и ставит доступные probes/gate; false при повторной
@@ -256,7 +249,6 @@ function FarmShopPhoneInputBlocker:install()
     -- Возвращает false при повторной установке, true при первой; не падает из-за
     -- отсутствующего конкретного API — отдельные probes сами завершаются без установки.
     if self.installed then
-        log("already installed; skipping")
         return false
     end
     if self.insideTriggers == nil then
@@ -270,7 +262,6 @@ function FarmShopPhoneInputBlocker:install()
     self:installActivatableProbe()
     self:installScreenGate()
     self.installed = true
-    log("installed: remote ShopMenu blocked, phone and physical triggers allowed")
     return true
 end
 
@@ -371,7 +362,6 @@ function FarmShopPhoneInputBlocker:update(dt)
         self.phoneAllow = false
         self.physicalAllow = false
         self.sessionExitTimer = 0
-        log("shop session closed (gui=%s visible=%s)", name, tostring(visible))
     end
 end
 

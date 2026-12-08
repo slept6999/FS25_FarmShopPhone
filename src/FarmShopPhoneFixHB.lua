@@ -55,9 +55,6 @@ function FarmShopPhoneFixHB.apply(spawner)
             end
             spawner.fillTypeIdToPallet[fillTypeId] = entry
             applied = applied + 1
-            print(string.format(
-                "[FarmShopPhone][Placement] Packaging norm: %s -> %s (was %s)",
-                fillTypeName, norm.filename, tostring(originalFilename)))
         end
     end
     return applied
@@ -76,7 +73,6 @@ function FarmShopPhoneFixHB.restore()
     end
     savedNormEntries = {}
     if count > 0 then
-        print(string.format("[FarmShopPhone][Placement] Restored packaging norms: %d", count))
     end
     return true
 end

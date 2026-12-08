@@ -76,8 +76,6 @@ function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconf
         if math.abs(delta - expected) <= 0.01 then
             return true, nil
         end
-        print(string.format("[FarmShopPhone][Delivery] Баланс изменился на %.2f, ожидалось списание %.2f - проверяем позже.",
-            delta, expected))
     end
 
     FarmShopPhone.chargeVerifyPending = {
@@ -88,8 +86,6 @@ function FarmShopPhone:withChargeVerification(farmId, amount, chargeFn, onUnconf
         kind = kind,
         onUnconfirmed = onUnconfirmed
     }
-    print(string.format("[FarmShopPhone][Delivery] Списание %s не подтверждено сразу - отложенная проверка (3 с).",
-        tostring(amount)))
     return true, "deferred"
 end
 
@@ -174,7 +170,6 @@ function FarmShopPhone:chargeDeliveryFee()
 
     -- Note: if deferred, notification and cleanup will happen in deferred check
     if chargeErr == "deferred" then
-        print(string.format("[FarmShopPhone][Delivery] Delivery fee %d pending verification (purchases %.2f)", fee, total))
         return true, "deferred", fee
     end
 
@@ -183,7 +178,6 @@ function FarmShopPhone:chargeDeliveryFee()
         g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO, text, nil, GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
     end
 
-    print(string.format("[FarmShopPhone][Delivery] Delivery fee charged: %d (purchases %.2f)", fee, total))
 
     -- Caller will reset evidenceSpent/deliveryTotalCharges after history entry is recorded.
     FarmShopPhone.deliveryFarmId = nil
@@ -235,12 +229,10 @@ function FarmShopPhone:chargeCallFee()
 
     -- Note: if deferred, notification and callFeeCharged will be set in deferred check
     if chargeErr == "deferred" then
-        print("[FarmShopPhone][Order] Плата за звонок " .. fee .. " pending verification")
         return true, "deferred", fee
     end
 
     self.callFeeCharged = true
-    print("[FarmShopPhone][Order] Плата за звонок списана: " .. fee)
     if g_currentMission.hud ~= nil then
         g_currentMission.hud:addSideNotification(FSBaseMission.INGAME_NOTIFICATION_INFO,
             string.format("%s: -%s", FarmShopPhone:getText("FSP_CALL_FEE"), g_i18n:formatMoney(fee, 0, false, true)),

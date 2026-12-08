@@ -62,10 +62,6 @@ local function callWithCompactDeliveryPlacement(superFunc, buyData, storePlaces,
                 deliveryUsedPlaces, 0, true)
             if placed and type(data.position) == "table" then
                 local filename = data.storeItem ~= nil and data.storeItem.xmlFilename or "?"
-                print(string.format(
-                    "[FarmShopPhone][Placement] Purchase item packed: file=%s pos=(%.1f, %.1f, %.1f)",
-                    tostring(filename), tonumber(data.position[1]) or 0,
-                    tonumber(data.position[2]) or 0, tonumber(data.position[3]) or 0))
             end
             return placed
         end
@@ -111,7 +107,6 @@ function FarmShopPhone:installFinanceHook()
         FarmShopPhone:handleFinanceStats(amount, statType)
     end)
 
-    print("[FarmShopPhone] Finance hook installed (delivery fee).")
 end
 
 -------------------------------------------------------------------------------
@@ -192,7 +187,6 @@ function FarmShopPhone:reopenCatalogAfterPurchase()
         local ok, opened = pcall(function() return self:openStoreInterface(self.orderStore) end)
         if ok and opened then
             self.lastCatalogEvidence = self.evidenceObjects or 0
-            print("[FarmShopPhone][Order] Catalog reopened after purchase.")
             return true
         end
     end
@@ -247,7 +241,6 @@ function FarmShopPhone:installPurchaseHooks()
             return callWithCompactDeliveryPlacement(superFunc, buyData,
                 storePlaces, usedStorePlaces, callback, callbackTarget, callbackArguments)
         end)
-        print("[FarmShopPhone][Placement] Hook installed: BuyVehicleData.buy")
     end
 
     -- Транспорт и паллеты (паллеты тоже загружаются через VehicleLoadingData).
@@ -285,7 +278,6 @@ function FarmShopPhone:installPurchaseHooks()
             end
             return superFunc(loadData, wrapped, callbackTarget, callbackArguments)
         end)
-        print("[FarmShopPhone][Purchase] Hook installed: VehicleLoadingData.load")
     end
 
     -- Объекты (строения и производства).
@@ -337,7 +329,6 @@ function FarmShopPhone:installPurchaseHooks()
             end
             return superFunc(loadData, wrapped, callbackTarget, callbackArguments)
         end)
-        print("[FarmShopPhone][Purchase] Hook installed: PlaceableLoadingData.load")
     end
 
 end
@@ -408,8 +399,6 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     local storeItemKey = getStoreItemKey(storeName)
     local params = loadData ~= nil and loadData.customParameters or nil
     local palletSpawnerLoad = params ~= nil and params.spawnEmpty == true
-    print(string.format("[FarmShopPhone][Purchase] Load data: file=%s qty=%s spawnEmpty=%s",
-        tostring(sourceFile), tostring(quantity), tostring(params ~= nil and params.spawnEmpty)))
 
     local lowerFile = string.lower(tostring(sourceFile or ""))
     if quantity ~= nil and storeItemKey ~= nil then
@@ -475,9 +464,6 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
         end
         snap.objectsCount = math.max(0, (tonumber(snap.objectsCount) or 0)
             - previousCount + shopQuantity)
-        print(string.format(
-            "[FarmShopPhone][Purchase] Store quantity applied: item=%s count=%d",
-            tostring(storeName), shopQuantity))
         return
     end
     local count = 0
@@ -489,9 +475,6 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
             if self.fulfillment == "delivery" and object.rootNode ~= nil then
                 local positionOk, x, y, z = pcall(getWorldTranslation, object.rootNode)
                 if positionOk then
-                    print(string.format(
-                        "[FarmShopPhone][Placement] Created delivery object: file=%s pos=(%.1f, %.1f, %.1f)",
-                        tostring(sourceFile), x, y, z))
                 end
             end
             -- Попытка получить имя/тип купленного объекта для истории.
@@ -650,14 +633,6 @@ function FarmShopPhone:onOrderObjectsCreated(objects, loadData)
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_PENDING)
     self:setOrderState(FarmShopPhone.ORDER_STATE.PURCHASE_CONFIRMED)
 
-    print(string.format("[FarmShopPhone][Purchase] Purchase confirmed by object creation: %d object(s), items=%s, order #%d",
-        count, (function()
-            local names = {}
-            for _, item in ipairs(self.evidenceItems or {}) do
-                table.insert(names, type(item) == "table" and item.name or tostring(item))
-            end
-            return table.concat(names, ", ")
-        end)(), FarmShopPhone.orderToken))
 
     if self.fulfillment == "delivery" then
         FarmShopPhone.pendingDelivery = true
@@ -708,7 +683,6 @@ function FarmShopPhone:finalizeOrderSuccess()
     if self.fulfillment == "delivery" and self.deliveryFailure ~= nil then
         if (self.pendingLoadCount or 0) > 0 then
             -- Дадим незавершённым загрузкам создать объекты, чтобы не потерять товар.
-            print("[FarmShopPhone][Delivery] Размещение не удалось, но есть незавершённые загрузки — ожидание.")
             return
         end
         self:settleDeliveryFailure()
@@ -718,7 +692,6 @@ function FarmShopPhone:finalizeOrderSuccess()
     if (self.pendingLoadCount or 0) > 0 then
         if (self.pendingWaitTimer or 0) <= 0 then
             self.pendingWaitTimer = 15000
-            print("[FarmShopPhone][Order] Ожидание завершения загрузок объектов...")
         end
         return
     end
@@ -735,7 +708,6 @@ function FarmShopPhone:finalizeOrderSuccess()
             local spent = self.orderBalanceBefore - after
             if spent > 0 then
                 self.evidenceSpent = spent
-                print(string.format("[FarmShopPhone][Purchase] Price from balance delta: %.2f", spent))
             end
         end
     end
@@ -823,7 +795,6 @@ function FarmShopPhone:onDeliveryPlacementFailed(reason)
     if (self.pendingLoadCount or 0) > 0 then
         -- Ещё есть запущенные асинхронные загрузки: они могут создать объекты.
         -- Даём им завершиться, чтобы не потерять товар; заказ завершим после этого.
-        print("[FarmShopPhone][Delivery] Размещение не удалось, но есть незавершённые загрузки — ожидание.")
         self:setOrderState(FarmShopPhone.ORDER_STATE.DELIVERY_FAILED)
         return
     end
@@ -865,8 +836,6 @@ function FarmShopPhone:settleDeliveryFailure()
                     string.format(FarmShopPhone:getText("FSP_DELIVERY_PARTIAL_REFUND"),
                         delivered, expected), nil, GuiSoundPlayer.SOUND_SAMPLES.NOTIFICATION)
             end
-            print(string.format("[FarmShopPhone][Delivery] Partial refund %.2f (%d of %d delivered)",
-                refund, delivered, expected))
         end
         self.partialOrdered = expected
         self.partialDelivered = delivered
@@ -928,15 +897,11 @@ function FarmShopPhone:handleFinanceStats(amount, statType)
         return
     end
     if statKey == nil or not FarmShopPhone.PURCHASE_STAT_TYPES[statKey] then
-        print(string.format("[FarmShopPhone][Purchase] Списание не включено в плату за доставку (statType=%s)",
-            tostring(statType)))
         return
     end
 
     local price = -amount
     self:openPurchaseSnapshot(price)
-    print(string.format("[FarmShopPhone][Purchase] Finance snapshot: %.2f (statType=%s, mode=%s)",
-        price, tostring(statType), tostring(self.fulfillment)))
 
     if self.fulfillment == "delivery" then
         self.evidenceSpent = self.evidenceSpent + price
@@ -965,8 +930,6 @@ function FarmShopPhone:refreshDeliveryPlacement()
     if pos ~= nil then
         self.deliveryAnchor = { pos[1], pos[2], pos[3] }
     end
-    print(string.format("[FarmShopPhone][Delivery] Target refreshed: X=%.1f Z=%.1f",
-        self.deliveryTarget[1], self.deliveryTarget[3]))
     return true
 end
 
@@ -1012,7 +975,6 @@ function FarmShopPhone:update(dt)
                     self:finalizeOrderSuccess()
                 end
             elseif self.settleTimer <= 0 then
-                print("[FarmShopPhone][Order] Catalog closed; waiting for purchase confirmation...")
                 self.settleTimer = FarmShopPhone.SETTLE_TIMEOUT_MS
             end
         end
@@ -1029,8 +991,6 @@ function FarmShopPhone:update(dt)
                 confirmed = math.abs((pendingCharge.before - balanceNow) - pendingCharge.amount) <= 0.01
             end
             if confirmed then
-                print(string.format("[FarmShopPhone][Delivery] Списание %s подтверждено при отложенной проверке.",
-                    tostring(pendingCharge.amount)))
                 -- Тип платежа передаётся явно при списании: сравнение сумм ненадёжно
                 -- (комиссия доставки может составить ровно CALL_FEE).
                 local fee = pendingCharge.amount
@@ -1074,7 +1034,6 @@ function FarmShopPhone:update(dt)
         if self.settleTimer <= 0 then
             self.settleTimer = 0
             if not FarmShopPhone.purchaseConfirmed then
-                print("[FarmShopPhone][Order] No purchase confirmed: order cancelled.")
                 self:setOrderState(FarmShopPhone.ORDER_STATE.CANCELLED)
                 self.orderSettled = true
                 self.orderActive = false

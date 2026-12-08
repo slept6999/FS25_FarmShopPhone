@@ -112,15 +112,11 @@ local function addDiscoveredStore(self, entry, source, seenKeys, seenNames)
     -- Возвращает bool; отмечает ключ/имя, выставляет интерфейсные флаги и вставляет entry.
     local key = storeKey(entry)
     if seenKeys[key] then
-        print(string.format("[FarmShopPhone][ShopDiscovery] Duplicate skipped (%s): %s",
-            source, entry.name))
         return false
     end
 
     -- Резервная защита от дублей по названию, только когда ссылка на объект недоступна.
     if entry.placeable == nil and entry.hotspot == nil and seenNames[entry.name] then
-        print(string.format("[FarmShopPhone][ShopDiscovery] Duplicate name skipped (%s): %s",
-            source, entry.name))
         return false
     end
 
@@ -131,8 +127,6 @@ local function addDiscoveredStore(self, entry, source, seenKeys, seenNames)
     entry.pickupAvailable = true
     entry.deliveryAvailable = true
     table.insert(self.stores, entry)
-    print(string.format("[FarmShopPhone][ShopDiscovery] Store discovered (%s): %s [%s]",
-        source, entry.name, entry.kind or "standard"))
     return true
 end
 
@@ -264,8 +258,6 @@ function FarmShopPhone:discoverStores()
                 end
 
                 if mode == nil then
-                    print(string.format("[FarmShopPhone][ShopDiscovery] Skipped placeable (нет открываемого интерфейса магазина): %s",
-                        tostring(name)))
                 else
                     local pos = getPlaceablePosition(placeable)
                     addDiscoveredStore(self, {
@@ -294,8 +286,6 @@ function FarmShopPhone:discoverStores()
                 local mode = getStoreOpenMode(placeable)
                 local name = getHotspotName(hotspot)
                 if mode == nil then
-                    print(string.format("[FarmShopPhone][ShopDiscovery] Skipped hotspot (нет открываемого интерфейса магазина): %s",
-                        tostring(name)))
                 else
                     local pos = getPlaceablePosition(placeable)
                     addDiscoveredStore(self, {
@@ -327,7 +317,6 @@ function FarmShopPhone:discoverStores()
                 end
                 if name == nil then
                     name = FarmShopPhone:getText("FSP_STORE_GENERIC")
-                    print(string.format("[FarmShopPhone][ShopDiscovery] Trigger name not found, using generic name"))
                 end
 
                 addDiscoveredStore(self, {
@@ -343,7 +332,6 @@ function FarmShopPhone:discoverStores()
                     posZ = z
                 }, "trigger", seenKeys, seenNames)
             else
-                print("[FarmShopPhone][ShopDiscovery] Skipped trigger without a valid spawn node")
             end
         end
     end
@@ -357,7 +345,6 @@ function FarmShopPhone:discoverStores()
     if #self.stores == 0 then
         print("[FarmShopPhone][ShopDiscovery] No eligible shop points were found on this map.")
     else
-        print(string.format("[FarmShopPhone][ShopDiscovery] Discovered %d shop point(s).", #self.stores))
     end
 end
 
@@ -419,8 +406,6 @@ function FarmShopPhone:verifyStoreAvailability()
     end
 
     if removed > 0 then
-        print(string.format("[FarmShopPhone][ShopDiscovery] Store list updated: %d removed, %d remaining.",
-            removed, #self.stores))
         if self.selectedStore > #self.stores then
             self.selectedStore = math.max(1, #self.stores)
         end

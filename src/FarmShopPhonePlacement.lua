@@ -23,7 +23,6 @@ local activeKind = nil
 local expandedRowWidths = {}
 local expandedQueueCounts = {}
 local spawnRequestCounts = {}
-local rowResizeDiagnostics = {}
 
 -- Увеличивает две (или иное исходное число) существующие строки под всю очередь.
 -- Аргумент spawner — экземпляр PalletSpawner. Меняет только временные delivery-place
@@ -56,15 +55,8 @@ local function resizeRowsForQueue(spawner, requestedFillType)
     local palletWidth = palletSize ~= nil
         and math.max(tonumber(palletSize.width) or 0, tonumber(palletSize.length) or 0) or 0
     if palletWidth <= 0 then
-        if rowResizeDiagnostics[spawner] ~= "missingSize" then
-            rowResizeDiagnostics[spawner] = "missingSize"
-            print(string.format(
-                "[FarmShopPhone][Placement] Cannot extend pallet rows: queue=%d pallet size unavailable",
-                #queue))
-        end
         return
     end
-    rowResizeDiagnostics[spawner] = "active"
 
     local rowCount = math.max(1, #(spawner.spawnPlaces or {}))
     expandedQueueCounts[spawner] = math.max(expandedQueueCounts[spawner] or 0,
@@ -90,7 +82,6 @@ local function resizeRowsForQueue(spawner, requestedFillType)
                 end
                 local original = saved[place]
                 place.width = math.max(original.width, desiredWidth)
-                local extension = place.width - original.width
                 local startX = tonumber(original.startX)
                 local startY = tonumber(original.startY)
                 local startZ = tonumber(original.startZ)
@@ -100,12 +91,6 @@ local function resizeRowsForQueue(spawner, requestedFillType)
                 place.startY = startY
                 if startZ ~= nil then
                     place.startZ = startZ
-                end
-                if extension > 0 and not original.loggedExpansion then
-                    original.loggedExpansion = true
-                    print(string.format(
-                        "[FarmShopPhone][Placement] Extended pallet row: queued=%d rows=%d width=%.2fm",
-                        expandedQueueCounts[spawner], rowCount, place.width))
                 end
             end
         end
@@ -149,7 +134,6 @@ local function installQueueResizeHook(spawner)
             print("[FarmShopPhone][Placement] PalletSpawner.spawnPallet unavailable")
         end
     end
-    print("[FarmShopPhone][Placement] PalletSpawner queue/request hooks installed")
 end
 
 -- Форматирует отладочный текст с x/y/z игрока и расстоянием до target; возвращает "" при пропусках.
@@ -272,13 +256,11 @@ function FarmShopPhonePlacement.restore()
     if FarmShopPhoneFixHB ~= nil then
         FarmShopPhoneFixHB.restore()
     end
-    rowResizeDiagnostics = {}
     activeKind = nil
     if FarmShopPhone ~= nil then
         FarmShopPhone.patchedSpawners = {}
     end
     if count > 0 then
-        print(string.format("[FarmShopPhone][Placement] Restored native PalletSpawner lists: %d", count))
     end
     return true
 end
@@ -361,7 +343,6 @@ function FarmShopPhonePlacement.apply(store, target)
         if FarmShopPhoneFixHB ~= nil then
             local normsApplied = FarmShopPhoneFixHB.apply(spawner)
             if normsApplied > 0 then
-                print(string.format("[FarmShopPhone][Placement] Packaging norms applied: %d", normsApplied))
             end
         end
         spawner.spawnPlaces = deliveryPlaces
@@ -371,10 +352,6 @@ function FarmShopPhonePlacement.apply(store, target)
         FarmShopPhone.patchedSpawners = FarmShopPhone.patchedSpawners or {}
         FarmShopPhone.patchedSpawners[spawner] = true
         activeKind = kind
-        print(string.format(
-            "[FarmShopPhone][Placement] Store delivery area routed to PalletSpawner: places=%d fillTypes=%d target=(%.1f, %.1f, %.1f)%s",
-            #deliveryPlaces, fillTypeCount, target[1], target[2], target[3],
-            getPlayerOffsetText(target)))
         return true, nil
     end
 
@@ -390,7 +367,5 @@ function FarmShopPhonePlacement.apply(store, target)
     place.dirPerpX, place.dirPerpY, place.dirPerpZ = target[10], target[11], target[12]
     place.teleportX, place.teleportY, place.teleportZ = target[13], target[14], target[15]
     activeKind = kind
-    print(string.format("[FarmShopPhone][Placement] Store spawn location set: target=(%.1f, %.1f, %.1f)%s",
-        target[1], target[2], target[3], getPlayerOffsetText(target)))
     return true, nil
 end

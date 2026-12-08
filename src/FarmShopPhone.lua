@@ -475,9 +475,7 @@ function FarmShopPhone:loadMap()
     self.purchaseHistory = {}
     local okLoad, loaded = pcall(function() return self:loadPurchaseHistory() end)
     if not okLoad or not loaded then
-        print("[FarmShopPhone][History] No saved history found; starting empty.")
     else
-        print(string.format("[FarmShopPhone][History] Loaded %d entr(ies).", #self.purchaseHistory))
     end
     self:installSaveHook()
     self:loadUiAssets()
@@ -489,7 +487,6 @@ function FarmShopPhone:loadMap()
         FarmShopPhoneInputBlocker:install()
     end
     FarmShopPhone.orderState = FarmShopPhone.ORDER_STATE.IDLE
-    print("[FarmShopPhone] Loaded. Press O to open the phone.")
 end
 
 -------------------------------------------------------------------------------
@@ -609,7 +606,6 @@ end
 function FarmShopPhone:abortOrder(reason)
     -- Завершает сессию по причине reason: пытается восстановить зоны сразу или ставит
     -- отложенное восстановление, очищает контекст и фиксирует CANCELLED.
-    print("[FarmShopPhone][Order] Order cancelled: " .. tostring(reason))
     if FarmShopPhonePlacement ~= nil then
         if FarmShopPhonePlacement.restoreIfIdle() then
             self.restoreTimer = 0
@@ -895,8 +891,6 @@ function FarmShopPhone:addPurchaseHistoryEntry(snapshot)
     -- История живёт В ПАМЯТИ. На диск пишем только при сохранении игры
     -- (хук FSBaseMission.saveSavegame), чтобы не было рассинхрона
     -- при выходе игрока без сохранения.
-    print(string.format("[MOD DEBUG] Added purchase: %s, total: %.2f (in-memory entries=%d)",
-        tostring(entry.store), total, #self.purchaseHistory))
 end
 
 --- Возвращает игровое время: год, месяц, день, час, минуту.
@@ -959,7 +953,6 @@ function FarmShopPhone:installSaveHook()
             FarmShopPhone:savePurchaseHistory()
         end)
     self.saveHookInstalled = true
-    print("[FarmShopPhone][History] Save hook installed (FSBaseMission.saveSavegame).")
 end
 
 --- История: состояние аккордеона и прокрутки (в памяти, не сохраняется на диск).
@@ -1130,7 +1123,6 @@ function FarmShopPhone:savePurchaseHistory()
         delete(xmlFile)
     end)
     if ok then
-        print(string.format("[FarmShopPhone][History] %d entr(ies) saved to %s", #list, path))
     else
         print("[FarmShopPhone][History] ERROR: history not saved: " .. tostring(err))
     end
@@ -1258,7 +1250,6 @@ function FarmShopPhone:clearPurchaseHistory()
     -- Очистка тоже только в памяти; на диск попадёт при следующем сохранении игры.
     self.purchaseHistory = {}
     self.historyRevision = (self.historyRevision or 0) + 1
-    print("[MOD DEBUG] Purchase history cleared in memory")
 end
 
 --- Получает путь к папке сохранения игры для хранения истории.

@@ -34,7 +34,6 @@ function FarmShopPhone:setOrderState(state)
     if FarmShopPhone.orderState == state then
         return
     end
-    print(string.format("[FarmShopPhone][Order] State: %s -> %s", FarmShopPhone.orderState, state))
     FarmShopPhone.orderState = state
 end
 
@@ -101,7 +100,6 @@ function FarmShopPhone:cleanupDeliveryContext()
     FarmShopPhone.deliveryTotalCharges = 0
     FarmShopPhone.deliveryFarmId = nil
     self.phoneOpen = false
-    print("[FarmShopPhone] Delivery context cleaned up on mission unload.")
 end
 
 -- Сохраняет позицию игрока в callPosition; true при успехе и false при недоступном игроке.

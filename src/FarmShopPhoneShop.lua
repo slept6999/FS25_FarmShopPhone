@@ -99,7 +99,6 @@ function FarmShopPhone:openStoreInterface(store)
                     print("[FarmShopPhone][UI] changeScreen(ShopMenu) failed: " .. tostring(errNav))
                     return false
                 end
-                print("[FarmShopPhone][UI] ShopMenu открыт без телепорта.")
                 return true
             end
         end
@@ -159,10 +158,6 @@ function FarmShopPhone:openShop()
     end
 
     local dbgSpec = store.placeable ~= nil and store.placeable.spec_vehicleBuyingStation or nil
-    print(string.format("[FarmShopPhone][UI] Open requested: storeName=%s storeKind=%s storeMode=%s shopTrigger=%s vehicleBuyingStation=%s",
-        tostring(store.name), tostring(store.kind), tostring(store.openMode),
-        store.triggerObject ~= nil and "yes" or "no",
-        dbgSpec ~= nil and "yes" or "no"))
 
     FarmShopPhone.orderToken = FarmShopPhone.orderToken + 1
     FarmShopPhone.purchaseConfirmed = false
@@ -215,9 +210,6 @@ function FarmShopPhone:openShop()
     end
 
     local moved = playerMovedDistance(self.debugPlayerBefore)
-    print(string.format("[FarmShopPhone][UI] Store interface opened: name=%s kind=%s mode=%s placeable=%s playerDistance=%.1f playerTeleported=%s",
-        tostring(store.name), tostring(store.kind), tostring(store.openMode),
-        store.placeable ~= nil and "yes" or "no", moved, tostring(moved > 1.0)))
 
     local feeOk, feeCharged, feeReason, callFee = pcall(FarmShopPhone.chargeCallFee, FarmShopPhone)
     if not feeOk or feeCharged == false then
