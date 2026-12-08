@@ -457,6 +457,57 @@ function FarmShopPhone:getPlayerPosition()
     return {getWorldTranslation(g_localPlayer.rootNode)}
 end
 
+-- Читает settings.xml из корня мода и применяет настройки вместо значений по умолчанию в коде.
+-- При отсутствии файла или некорректных значениях остаются дефолты (CALL_FEE, deliveryRate и т.д.).
+function FarmShopPhone:loadSettings()
+    local settingsPath = "settings.xml"
+    if g_currentModDirectory ~= nil and Utils ~= nil and Utils.getFilename ~= nil then
+        settingsPath = Utils.getFilename("settings.xml", g_currentModDirectory)
+    end
+    local xmlFile = loadXMLFile("farmShopPhoneSettings", settingsPath)
+    if xmlFile == nil then
+        print("[FarmShopPhone][Settings] settings.xml not found, using defaults")
+        return
+    end
+
+    local function getSettingNumber(path)
+        local value = getXMLFloat(xmlFile, path)
+        return value
+    end
+
+    local callFee = getSettingNumber("farmShopPhoneSettings.general.callFee#value")
+    if callFee ~= nil and callFee >= 0 then
+        FarmShopPhone.CALL_FEE = callFee
+    end
+    local ratePercent = getSettingNumber("farmShopPhoneSettings.general.deliveryRatePercent#value")
+    if ratePercent ~= nil and ratePercent > 0 then
+        FarmShopPhone.deliveryRate = ratePercent / 100
+    end
+    local minCharge = getSettingNumber("farmShopPhoneSettings.general.deliveryMinCharge#value")
+    if minCharge ~= nil and minCharge >= 0 then
+        FarmShopPhone.deliveryMinCharge = minCharge
+    end
+    local maxCharge = getSettingNumber("farmShopPhoneSettings.general.deliveryMaxCharge#value")
+    if maxCharge ~= nil and maxCharge > 0 then
+        FarmShopPhone.deliveryMaxCharge = maxCharge
+    end
+    local keyName = getXMLString(xmlFile, "farmShopPhoneSettings.general.openPhoneKey#value")
+    if keyName ~= nil and keyName ~= "" and Input ~= nil then
+        local keyCode = Input["KEY_" .. string.lower(keyName)]
+        if keyCode ~= nil then
+            self.openPhoneKeyCode = keyCode
+            self.openPhoneKeyName = keyName
+        end
+    end
+
+    delete(xmlFile)
+    print(string.format(
+        "[FarmShopPhone][Settings] callFee=%s rate=%.4f min=%s max=%s key=%s",
+        tostring(FarmShopPhone.CALL_FEE), FarmShopPhone.deliveryRate or 0.025,
+        tostring(FarmShopPhone.deliveryMinCharge), tostring(FarmShopPhone.deliveryMaxCharge),
+        tostring(self.openPhoneKeyName or "O")))
+end
+
 -- Инициализация после загрузки карты: восстановить историю, assets/hooks, discovery,
 -- input blocker и начальное состояние заказа IDLE.
 function FarmShopPhone:loadMap()
@@ -464,6 +515,7 @@ function FarmShopPhone:loadMap()
     -- purchase hooks, загружает UI assets, пересканирует магазины и ставит input blocker.
     -- Нет аргументов/результата; сбрасывает runtime order flags.
     self.isInitialized = true
+    self:loadSettings()
     self.phoneOpen = false
     self.activeTab = "shops"
     self.orderActive = false

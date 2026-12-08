@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Настройки мода Farm Shop Phone. Изменения применяются после перезапуска игры. -->
+<farmShopPhoneSettings>
+    <general>
+        <!-- Плата за звонок при открытии магазина -->
+        <callFee value="10"/>
+        <!-- Комиссия за доставку в процентах (2.5 = 2.5%) -->
+        <deliveryRatePercent value="2.5"/>
+        <!-- Минимальная плата за доставку -->
+        <deliveryMinCharge value="100"/>
+        <!-- Максимальная плата за доставку -->
+        <deliveryMaxCharge value="5000"/>
+        <!-- Клавиша открытия телефона: одна клавиша или F-клавиша, например O, F5, SPACE -->
+        <openPhoneKey value="O"/>
+    </general>
+</farmShopPhoneSettings>

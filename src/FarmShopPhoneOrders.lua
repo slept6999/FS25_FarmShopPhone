@@ -945,9 +945,12 @@ function FarmShopPhone:update(dt)
     end
     -- Обработка клавиши O (открыть/закрыть телефон) через edge detection.
     -- Не используем перехват PlayerInputComponent, чтобы не конфликтовать с движением игрока и мышью.
-    local oPressed = Input.isKeyPressed(Input.KEY_o)
+    -- Открытие телефона: клавиша из настроек (openPhoneKey, по умолчанию O),
+    -- опрос без перехвата PlayerInputComponent.
+    local phoneKeyCode = self.openPhoneKeyCode or Input.KEY_o
+    local oPressed = Input.isKeyPressed(phoneKeyCode)
     if self.cachedOKey == nil then
-        self.cachedOKey = tostring(Input.KEY_o)
+        self.cachedOKey = tostring(phoneKeyCode)
     end
     local oKey = self.cachedOKey
     local oWasPressed = self.keyStates[oKey]
