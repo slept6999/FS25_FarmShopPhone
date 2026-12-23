@@ -949,14 +949,6 @@ function FarmShopPhone:update(dt)
     -- по умолчанию O); опрос без перехвата PlayerInputComponent.
     local phoneKeyCode = self.openPhoneKeyCode or Input.KEY_o
     local oPressed = Input.isKeyPressed(phoneKeyCode)
-    if oPressed and self.openPhoneModifierCodes ~= nil then
-        for _, modifierCode in ipairs(self.openPhoneModifierCodes) do
-            if not Input.isKeyPressed(modifierCode) then
-                oPressed = false
-                break
-            end
-        end
-    end
     if self.cachedOKey == nil then
         self.cachedOKey = tostring(phoneKeyCode) .. ":"
             .. table.concat(self.openPhoneModifierCodes or {}, ",")
