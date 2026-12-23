@@ -41,6 +41,10 @@ Store Deliveries использовался только для изучения
         <action name="FSP_OPEN_PHONE" category="ONFOOT"/>
     </actions>
 
+    <inputBindings>
+        <inputBinding action="FSP_OPEN_PHONE" key1="KEY_o" key2="" device="KB_MOUSE_DEFAULT"/>
+    </inputBindings>
+
     <!-- Загружать в указанной последовательности: все модули расширяют FarmShopPhone. -->
     <extraSourceFiles>
         <sourceFile filename="src/FarmShopPhone.lua"/>
