@@ -946,7 +946,17 @@ function FarmShopPhone:update(dt)
     -- Обработка действия открытия телефона через игровую систему привязок (FSP_OPEN_PHONE).
     -- Кнопка настраивается в разделе управления игры и корректно работает с модификаторами.
     -- Обработка через edge detection, чтобы не повторять действие каждый кадр удержания.
-    local oPressed = g_inputBinding ~= nil and g_inputBinding:getPressed("FSP_OPEN_PHONE") or false
+    local oPressed = false
+    if g_inputBinding ~= nil then
+        local ok, result = pcall(function() return g_inputBinding:getPressed("FSP_OPEN_PHONE") end)
+        if ok then
+            oPressed = result
+        end
+    end
+    -- Fallback: прямая проверка клавиши O, если привязка не сработала
+    if not oPressed and Input ~= nil then
+        oPressed = Input.isKeyPressed(self.openPhoneKeyCode or Input.KEY_o)
+    end
     local oKey = "FSP_OPEN_PHONE"
     local oWasPressed = self.keyStates[oKey]
     self.keyStates[oKey] = oPressed
