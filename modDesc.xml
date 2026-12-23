@@ -63,8 +63,10 @@ Store Deliveries использовался только для изучения подхода к размещению точки сп
     </extraSourceFiles>
 
         <!-- Движок загружает translations/lang_<код>.xml; en используется как fallback. -->
-        <l10n filenamePrefix="translations/lang_" defaultLanguage="en" />
+        <l10n filenamePrefix="translations/lang" defaultLanguage="en" />
 
 </modDesc>
+
+
 
 
