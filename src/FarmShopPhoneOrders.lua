@@ -943,20 +943,32 @@ function FarmShopPhone:update(dt)
     if FarmShopPhoneInputBlocker ~= nil and FarmShopPhoneInputBlocker.update ~= nil then
         FarmShopPhoneInputBlocker:update(dt)
     end
-    -- Обработка действия открытия телефона через игровую систему привязок (FSP_OPEN_PHONE).
-    -- Кнопка настраивается в разделе управления игры и корректно работает с модификаторами.
-    -- Обработка через edge detection, чтобы не повторять действие каждый кадр удержания.
-    local oPressed = false
-    if g_inputBinding ~= nil then
-        local ok, result = pcall(function() return g_inputBinding:getPressed("FSP_OPEN_PHONE") end)
-        if ok then
-            oPressed = result
+    -- Обработка клавиши открытия телефона.
+    -- Проверяем настроенную клавишу (по умолчанию O) и блокируем нажатия с модификаторами
+    -- (Ctrl+O, Alt+O, Shift+O), если они не прописаны явно в настройках.
+    local phoneKeyCode = self.openPhoneKeyCode or Input.KEY_o
+    local oPressed = Input.isKeyPressed(phoneKeyCode)
+
+    if oPressed then
+        local allModifiers = {
+            Input.KEY_lctrl, Input.KEY_rctrl,
+            Input.KEY_lalt, Input.KEY_ralt,
+            Input.KEY_lshift, Input.KEY_rshift
+        }
+        local configured = {}
+        for _, code in ipairs(self.openPhoneModifierCodes or {}) do
+            configured[code] = true
+        end
+        for _, modCode in ipairs(allModifiers) do
+            if modCode ~= nil
+                    and Input.isKeyPressed(modCode)
+                    and not configured[modCode] then
+                oPressed = false
+                break
+            end
         end
     end
-    -- Fallback: прямая проверка клавиши O, если привязка не сработала
-    if not oPressed and Input ~= nil then
-        oPressed = Input.isKeyPressed(self.openPhoneKeyCode or Input.KEY_o)
-    end
+
     local oKey = "FSP_OPEN_PHONE"
     local oWasPressed = self.keyStates[oKey]
     self.keyStates[oKey] = oPressed

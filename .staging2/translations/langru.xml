@@ -1,0 +1,75 @@
+﻿<?xml version='1.0' encoding='utf-8'?>
+<l10n>
+    <texts>
+        <text name="input_FSP_OPEN_PHONE" text="Открыть «Фермерский телефон»" />
+        <text name="FSP_STORE_UNKNOWN" text="Магазин без названия" />
+        <text name="FSP_STORE_GENERIC" text="Магазин" />
+        <text name="FSP_NO_STORES" text="На этой карте не найдены подходящие значки магазинов" />
+        <text name="FSP_DELIVERY_FEE" text="Плата за доставку" />
+        <text name="FSP_UI_TITLE" text="ФЕРМЕРСКИЙ ТЕЛЕФОН" />
+        <text name="FSP_UI_SUBTITLE" text="Удалённый доступ к магазинам" />
+        <text name="FSP_UI_SHOPS" text="ПОСТАВЩИКИ" />
+        <text name="FSP_UI_FULFILLMENT" text="СПОСОБ ПОЛУЧЕНИЯ" />
+        <text name="FSP_UI_HINT_1" text="↑ ↓ или клик — выбрать магазин" />
+        <text name="FSP_UI_HINT_2" text="A / D или ← → — способ получения" />
+        <text name="FSP_UI_HINT_3" text="ENTER — открыть · ESC — закрыть" />
+        <text name="FSP_UI_FEE" text="Доплата за доставку 2,5% (мин. 100 €, макс. 5000 €)" />
+        <text name="FSP_UI_PICKUP_TINY" text="Самовывоз" />
+        <text name="FSP_UI_DELIVERY_TINY" text="Доставка +2,5%" />
+        <text name="FSP_DELIVERY_UNSAFE" text="Доставка невозможна: рядом нет безопасного места" />
+        <text name="FSP_DELIVERY_WATER" text="Доставка невозможна: вода или неизвестный рельеф" />
+        <text name="FSP_DELIVERY_UNEVEN" text="Доставка невозможна: ямы или канавы рядом" />
+        <text name="FSP_DELIVERY_STEEP" text="Доставка невозможна: слишком крутой уклон" />
+        <text name="FSP_DELIVERY_TOO_SMALL" text="Доставка невозможна: слишком близко к игроку или машине" />
+        <text name="FSP_DELIVERY_OBSTRUCTED" text="Доставка невозможна: место занято" />
+        <text name="FSP_DELIVERY_FAILED" text="Доставка не удалась" />
+        <text name="FSP_STORE_OPEN_FAILED" text="Не удалось открыть интерфейс выбранного магазина; заказ отменён" />
+        <text name="FSP_DELIVERY_DONE" text="Доставка завершена. Товар размещён рядом с вами" />
+        <text name="FSP_CALL_FEE" text="Плата за звонок" />
+        <text name="FSP_CALL_FEE_INSUFFICIENT" text="Недостаточно денег для звонка" />
+        <text name="FSP_CALL_UNAVAILABLE" text="Сейчас позвонить невозможно" />
+        <text name="FSP_DELIVERY_PARTIAL" text="Доставка завершена частично: часть товара не удалось разместить" />
+        <text name="FSP_DELIVERY_PARTIAL_REFUND" text="Доставлено %d из %d предметов. На площадке не хватило места — средства за остальные товары возвращены." />
+        <text name="FSP_DELIVERY_FEE_FAILED" text="Плата за доставку не списана, см. лог" />
+        <text name="FSP_ORDER_PICKUP_DONE" text="Покупка оформлена. Заберите товар в магазине: %s" />
+        <text name="FSP_DELIVERY_UNSAFE_GENERIC" text="Место доставки небезопасно" />
+        <text name="FSP_DELIVERY_FALLBACK" text="Найдено безопасное альтернативное место доставки" />
+        <text name="FSP_UI_HISTORY" text="ИСТОРИЯ ПОКУПОК" />
+        <text name="FSP_UI_HISTORY_TITLE" text="История покупок" />
+        <text name="FSP_UI_HISTORY_CLOSE" text="Закрыть" />
+        <text name="FSP_UI_HISTORY_CLEAR_HOLD" text="Удерживайте для очистки" />
+        <text name="FSP_UI_HISTORY_CLEAR_HOLDING" text="Удерживайте!" />
+        <text name="FSP_UI_HISTORY_CLEAR_LABEL" text="Очистить" />
+        <text name="FSP_UI_HISTORY_CLEAR_LABEL_2" text="история" />
+        <text name="FSP_UI_HISTORY_EMPTY" text="История пуста" />
+        <text name="FSP_UI_HISTORY_STORE" text="Магазин" />
+        <text name="FSP_UI_HISTORY_FULFILLMENT" text="Способ" />
+        <text name="FSP_UI_HISTORY_AMOUNT" text="Товар" />
+        <text name="FSP_UI_HISTORY_DELIVERY" text="Доставка" />
+        <text name="FSP_UI_HISTORY_CALL" text="Звонок" />
+        <text name="FSP_UI_HISTORY_TOTAL" text="Итого" />
+        <text name="FSP_UI_HISTORY_COUNT" text="Кол-во" />
+        <text name="FSP_UI_HISTORY_PACKAGE" text="Упаковка" />
+        <text name="FSP_UI_PACKAGE_BAG" text="мешок" />
+        <text name="FSP_UI_PACKAGE_PALLET" text="паллета" />
+        <text name="FSP_UI_PACKAGE_BIGBAG" text="бигбэг" />
+        <text name="FSP_UI_PACKAGE_PIECE" text="шт." />
+        <text name="FSP_UI_HISTORY_PICKUP" text="Самовывоз" />
+        <text name="FSP_UI_HISTORY_DELIVERY_TYPE" text="Доставка" />
+        <text name="FSP_UI_MONTH_1" text="Январь" />
+        <text name="FSP_UI_MONTH_2" text="Февраль" />
+        <text name="FSP_UI_MONTH_3" text="Март" />
+        <text name="FSP_UI_MONTH_4" text="Апрель" />
+        <text name="FSP_UI_MONTH_5" text="Май" />
+        <text name="FSP_UI_MONTH_6" text="Июнь" />
+        <text name="FSP_UI_MONTH_7" text="Июль" />
+        <text name="FSP_UI_MONTH_8" text="Август" />
+        <text name="FSP_UI_MONTH_9" text="Сентябрь" />
+        <text name="FSP_UI_MONTH_10" text="Октябрь" />
+        <text name="FSP_UI_MONTH_11" text="Ноябрь" />
+        <text name="FSP_UI_MONTH_12" text="Декабрь" />
+        <text name="FSP_UI_YEAR_SHORT" text="Год" />
+        <text name="FSP_UI_HINT_HISTORY_1" text="↑ ↓ — прокрутка · TAB — назад" />
+        <text name="FSP_UI_HINT_HISTORY_2" text="ESC — закрыть" />
+    </texts>
+</l10n>
